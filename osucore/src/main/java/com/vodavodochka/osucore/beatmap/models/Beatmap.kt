@@ -11,5 +11,7 @@ data class Beatmap(
     val events: BeatmapEvents,
     val timingPoints: List<TimingPoint>,
     val comboColors: List<RgbColor>,
-    val hitObjects: List<HitObject>
+    val hitObjects: List<HitObject>,
+    val stackLeniency: Double,
+    val audio: String
 )

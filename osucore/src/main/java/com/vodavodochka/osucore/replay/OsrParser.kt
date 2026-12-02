@@ -34,7 +34,7 @@ class OsrReader(bytes: ByteArray) {
     }
 }
 
-fun OsrParser(bytes: ByteArray): Replay {
+fun osrParser(bytes: ByteArray): Replay {
     val r = OsrReader(bytes)
     val mode = r.byte()
     val version = r.int()
@@ -76,7 +76,7 @@ fun decodeFrames(compressed: ByteArray): List<ReplayFrame> {
         if (raw.isBlank()) return@mapNotNull null
         val p = raw.split('|')
         val dt = p[0].toLong()
-        if (dt == -12345L) null // служебный кадр с seed для RNG, не реальный ввод
+        if (dt == -12345L) null // служебный кадр с seed для RNG
         else ReplayFrame(dt, p[1].toFloat(), p[2].toFloat(), p[3].toInt())
     }
 }

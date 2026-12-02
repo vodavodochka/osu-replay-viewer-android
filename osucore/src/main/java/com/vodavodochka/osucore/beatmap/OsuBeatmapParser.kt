@@ -110,7 +110,9 @@ class OsuBeatmapParser {
             events = events,
             timingPoints = timingPoints.sortedBy { it.time },
             comboColors = colorsMap.values.toList(),
-            hitObjects = hitObjects.sortedBy { it.time }
+            hitObjects = hitObjects.sortedBy { it.time },
+            stackLeniency = general["StackLeniency"]?.toDoubleOrNull() ?: 0.7,
+            audio = general["AudioFilename"].orEmpty()
         )
     }
 
