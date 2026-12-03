@@ -3,7 +3,6 @@ package com.vodavodochka.osucore.processing
 import com.vodavodochka.osucore.beatmap.models.Beatmap
 import com.vodavodochka.osucore.mods.models.AdjustedDifficulty
 import com.vodavodochka.osucore.processing.models.PlayableBeatmap
-import processing.StackCalculator
 
 object BeatmapProcessor {
 

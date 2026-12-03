@@ -1,5 +1,6 @@
-package processing
+package com.vodavodochka.osucore.processing
 
+import com.vodavodochka.osucore.exceptions.UnsupportedVersionException
 import com.vodavodochka.osucore.mods.models.AdjustedDifficulty
 import com.vodavodochka.osucore.processing.models.OsuObject
 import com.vodavodochka.osucore.processing.models.Slider
@@ -24,7 +25,7 @@ object StackCalculator {
         if (version >= 6) {
             applyNewStacking(objects, stackThreshold)
         } else {
-            throw Exception("Version is not supported")
+            throw UnsupportedVersionException("Versions before 6 is not supported")
         }
 
         for (obj in objects) {

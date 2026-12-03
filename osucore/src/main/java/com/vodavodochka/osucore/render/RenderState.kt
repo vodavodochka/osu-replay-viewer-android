@@ -118,8 +118,12 @@ class RenderState {
                 updateApproachCircle(drawable, timing, t)
             }
             if (drawable is DrawableSlider) {
-                drawable.isBallActive = true
-                drawable.ballPosition = drawable.hitObject.ballPosition(t)
+                val slider = drawable.hitObject
+                drawable.isBallActive = t >= slider.startTime && t <= slider.endTime
+                drawable.ballPosition = slider.ballPosition(t)
+            }
+            if (drawable is DrawableSpinner) {
+                drawable.progress = drawable.hitObject.progress(t)
             }
             output.add(drawable)
         }
@@ -214,8 +218,8 @@ class RenderState {
 
     private fun prepare(beatmap: PlayableBeatmap) {
         val difficulty = beatmap.difficulty
-        val fadeInDuration = HIT_FADE_IN * min(1.0, difficulty.preemptU / 450.0)
-        val preempt = difficulty.preemptU
+        val fadeInDuration = HIT_FADE_IN * min(1.0, difficulty.preempt.toDouble() / 450.0)
+        val preempt = difficulty.preempt
 //        val hit100Window = 140.0 - 8.0 * difficulty.od.toDouble() Removed until judgement system is being implemented
 //        val hit50Window = 200.0 - 10.0 * difficulty.od.toDouble()
 
