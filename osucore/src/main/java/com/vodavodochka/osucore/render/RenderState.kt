@@ -42,7 +42,6 @@ class RenderState {
     private var nextObjectIndex = 0
     private var lastTime = Double.NEGATIVE_INFINITY
 
-    // Creates a detached snapshot; prefer [renderStateAtInto] in a per-frame render loop.
     fun renderStateAt(beatmap: PlayableBeatmap, replayTimeline: ReplayTimeline, t: Double, trailDurationMs: Double, ): RenderFrame {
         val currentFrame = ArrayList<DrawableObject>()
         renderStateAtInto(beatmap, t, currentFrame)
@@ -59,6 +58,9 @@ class RenderState {
                         is DrawableSlider -> DrawableSlider(drawable.hitObject, drawable.alpha, drawable.ballPosition, drawable.isBallActive).also {
                             it.approachCircleAlpha = drawable.approachCircleAlpha
                             it.approachCircleScale = drawable.approachCircleScale
+                            it.ballProgress = drawable.ballProgress
+                            it.ballSpan = drawable.ballSpan
+                            it.isCompleted = drawable.isCompleted
                         }
 
                         is DrawableSpinner -> DrawableSpinner(drawable.hitObject, drawable.alpha, drawable.progress)
@@ -82,8 +84,8 @@ class RenderState {
     }
 
 
-//Fills a reusable list with cached drawables. Their values are mutated on the next call,
-//so consume them immediately and do not retain them as a previous-frame snapshot.
+    //fills a reusable list with cached drawables. Their values are mutated on the next call,
+    //so consume them immediately and do not retain them as a previous-frame snapshot.
     fun renderStateAtInto(
         beatmap: PlayableBeatmap,
         t: Double,
@@ -120,7 +122,23 @@ class RenderState {
             if (drawable is DrawableSlider) {
                 val slider = drawable.hitObject
                 drawable.isBallActive = t >= slider.startTime && t <= slider.endTime
+                drawable.isCompleted = t > slider.endTime
                 drawable.ballPosition = slider.ballPosition(t)
+
+                val timeSinceStart = t - slider.startTime
+                val duration = slider.duration
+                val slides = slider.slides.coerceAtLeast(1)
+                if (duration > 0.0 && timeSinceStart >= 0.0) {
+                    val spanDuration = duration / slides
+                    val tc = timeSinceStart.coerceIn(0.0, duration)
+                    val span = min((tc / spanDuration).toInt(), slides - 1)
+                    val p = (tc - span * spanDuration) / spanDuration
+                    drawable.ballSpan = span
+                    drawable.ballProgress = p
+                } else {
+                    drawable.ballSpan = 0
+                    drawable.ballProgress = 0.0
+                }
             }
             if (drawable is DrawableSpinner) {
                 drawable.progress = drawable.hitObject.progress(t)
@@ -220,7 +238,7 @@ class RenderState {
         val difficulty = beatmap.difficulty
         val fadeInDuration = HIT_FADE_IN * min(1.0, difficulty.preempt.toDouble() / 450.0)
         val preempt = difficulty.preempt
-//        val hit100Window = 140.0 - 8.0 * difficulty.od.toDouble() Removed until judgement system is being implemented
+//        val hit100Window = 140.0 - 8.0 * difficulty.od.toDouble() Removed until judgment system is being implemented
 //        val hit50Window = 200.0 - 10.0 * difficulty.od.toDouble()
 
         timeline = beatmap.objects.map { hitObject ->

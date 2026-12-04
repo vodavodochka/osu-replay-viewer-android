@@ -25,7 +25,7 @@ object StackCalculator {
         if (version >= 6) {
             applyNewStacking(objects, stackThreshold)
         } else {
-            throw UnsupportedVersionException("Versions before 6 is not supported")
+            throw UnsupportedVersionException("Versions before 6 are not supported")
         }
 
         for (obj in objects) {

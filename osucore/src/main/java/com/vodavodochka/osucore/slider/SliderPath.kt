@@ -68,8 +68,11 @@ class SliderPath(curve: SliderCurve, val expectedLength: Double) {
             }
             val m = pts.lastIndex
             val seg = pts[m] - pts[m - 1]
-            val dir = seg * (1.0 / seg.length())
-            pts[m] = pts[m - 1] + dir * (expectedLength - cum[m - 1])
+            val segLen = seg.length()
+            if (segLen > 1e-9) {
+                val dir = seg * (1.0 / segLen)
+                pts[m] = pts[m - 1] + dir * (expectedLength - cum[m - 1])
+            }
             cum[m] = expectedLength
         }
 
@@ -100,6 +103,37 @@ class SliderPath(curve: SliderCurve, val expectedLength: Double) {
         var p = (t - span * spanDuration) / spanDuration
         if (span % 2 == 1) p = 1.0 - p      // нечётные проходы идут в обратную сторону
         return positionAt(p)
+    }
+
+    fun subPath(startProgress: Double, endProgress: Double): List<Vec2> {
+        val p1 = startProgress.coerceIn(0.0, 1.0)
+        val p2 = endProgress.coerceIn(0.0, 1.0)
+        if (p1 >= p2) return listOf(positionAt(p1))
+        if (points.size <= 1 || expectedLength <= 0.0) return points
+
+        val d1 = p1 * expectedLength
+        val d2 = p2 * expectedLength
+
+        val startPos = positionAt(p1)
+        val endPos = positionAt(p2)
+
+        val result = ArrayList<Vec2>()
+        result.add(startPos)
+
+        for (i in points.indices) {
+            val dist = cumulative.getOrElse(i) { 0.0 }
+            if (dist > d1 && dist < d2) {
+                if (result.last().distanceTo(points[i]) > 1e-4) {
+                    result.add(points[i])
+                }
+            }
+        }
+
+        if (result.last().distanceTo(endPos) > 1e-4) {
+            result.add(endPos)
+        }
+
+        return result
     }
 
     private companion object {

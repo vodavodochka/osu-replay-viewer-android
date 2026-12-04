@@ -30,6 +30,19 @@ class DrawableSlider(
 ) : DrawableObject() {
     var approachCircleAlpha: Double = 0.0
     var approachCircleScale: Double = 1.0
+    var ballProgress: Double = 0.0
+    var ballSpan: Int = 0
+    var isCompleted: Boolean = false
+
+    fun currentVisiblePoints(): List<Vec2> {
+        if (isCompleted) return emptyList()
+        if (!isBallActive) return hitObject.path.points
+        return if (ballSpan % 2 == 0) {
+            hitObject.path.subPath(ballProgress, 1.0)
+        } else {
+            hitObject.path.subPath(0.0, ballProgress)
+        }
+    }
 }
 
 class DrawableSpinner(

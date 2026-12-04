@@ -57,5 +57,7 @@ class Spinner(
     override val comboSkip: Int,
 ) : OsuObject() {
     override val position: Vec2 = Vec2(256.0, 192.0)
-    fun progress(time: Double): Double = ((time - startTime) / (endTime - startTime)).coerceIn(0.0, 1.0)
+    fun progress(time: Double): Double =
+        if (endTime - startTime > 0) ((time - startTime) / (endTime - startTime)).coerceIn(0.0, 1.0)
+        else 1.0
 }
