@@ -25,6 +25,12 @@ class DrawableHitCircle(
     var approachCircleScale: Double = 1.0
 }
 
+// Interface for providing Android-specific slider path segment extraction.
+
+interface SliderPathSegmentProvider {
+    fun fillSegmentPath(startProgress: Double, endProgress: Double, dstPath: AndroidPath): Boolean
+}
+
 class DrawableSlider(
     override val hitObject: Slider,
     override var alpha: Double,
@@ -40,7 +46,10 @@ class DrawableSlider(
     val cachedScreenPath = AndroidPath()
     var isPathVisible: Boolean = false
 
-    fun updateScreenPath(playfield: Playfield) {
+    // Cached matrix to avoid allocation every frame
+    private val cachedMatrix = AndroidMatrix()
+
+    fun updateScreenPath(playfield: Playfield, segmentProvider: SliderPathSegmentProvider) {
         cachedScreenPath.rewind()
         if (isCompleted) {
             isPathVisible = false
@@ -55,7 +64,7 @@ class DrawableSlider(
             0.0 to 1.0 - ballProgress
         }
 
-        isPathVisible = hitObject.path.fillSegmentPath(range.first, range.second, cachedScreenPath)
+        isPathVisible = segmentProvider.fillSegmentPath(range.first, range.second, cachedScreenPath)
         if (!isPathVisible) return
 
         val scaleF = playfield.scale.toFloat()
@@ -63,16 +72,17 @@ class DrawableSlider(
         val offsetX = (playfield.offsetX - stackOffset).toFloat()
         val offsetY = (playfield.offsetY - stackOffset).toFloat()
 
-        val matrix = AndroidMatrix()
+
+        cachedMatrix.reset()
         if (playfield.flipY) {
-            matrix.setScale(scaleF, -scaleF)
-            matrix.postTranslate(offsetX, (offsetY + Playfield.HEIGHT * scaleF).toFloat())
+            cachedMatrix.setScale(scaleF, -scaleF)
+            cachedMatrix.postTranslate(offsetX, (offsetY + Playfield.HEIGHT * scaleF).toFloat())
         } else {
-            matrix.setScale(scaleF, scaleF)
-            matrix.postTranslate(offsetX, offsetY)
+            cachedMatrix.setScale(scaleF, scaleF)
+            cachedMatrix.postTranslate(offsetX, offsetY)
         }
 
-        cachedScreenPath.transform(matrix)
+        cachedScreenPath.transform(cachedMatrix)
         isPathVisible = true
     }
 }

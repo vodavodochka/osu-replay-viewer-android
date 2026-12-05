@@ -43,8 +43,10 @@ import com.vodavodochka.osucore.render.model.DrawableHitCircle
 import com.vodavodochka.osucore.render.model.DrawableObject
 import com.vodavodochka.osucore.render.model.DrawableSlider
 import com.vodavodochka.osucore.render.model.DrawableSpinner
+import com.vodavodochka.osucore.render.model.SliderPathSegmentProvider
 import com.vodavodochka.osucore.replay.models.ReplayTimeline
 import com.vodavodochka.osureplayviewer.data.TestFiles
+import com.vodavodochka.osureplayviewer.ui.drawables.SliderPathCache
 import com.vodavodochka.osureplayviewer.ui.drawables.drawCursor
 import com.vodavodochka.osureplayviewer.ui.drawables.drawCursorTrail
 import com.vodavodochka.osureplayviewer.ui.drawables.drawHitCircle
@@ -66,7 +68,11 @@ fun PlayerScreen() {
     var selectedReplay by remember { mutableStateOf(TestFiles.availableReplays().first()) }
     var loadedReplay by remember { mutableStateOf<TestFiles.LoadedReplay?>(null) }
 
+    // Reset loadedReplay and currentTime immediately when selectedReplay changes
+    val currentTime = remember { mutableDoubleStateOf(0.0) }
     LaunchedEffect(selectedReplay) {
+        loadedReplay = null  // Show loading state immediately
+        currentTime.doubleValue = 0.0
         loadedReplay = withContext(Dispatchers.IO) {
             TestFiles.loadReplay(context, selectedReplay.second, selectedReplay.first.contains("HR"))
         }
@@ -93,8 +99,6 @@ fun PlayerScreen() {
     val renderState = remember { RenderState() }
     val reusableFrame = remember { ArrayList<DrawableObject>() }
 
-    // time control
-    val currentTime = remember { mutableDoubleStateOf(0.0) }
     val maxTime = playableBeatmap.objects.maxOfOrNull { it.endTime } ?: 100000.0
 
     // playback clock state
@@ -124,6 +128,9 @@ fun PlayerScreen() {
 
     // text measurer for drawing combo numbers on circles
     val textMeasurer = rememberTextMeasurer()
+
+    // Cache for slider path segment providers
+    val sliderPathCacheMap = remember { mutableMapOf<DrawableSlider, SliderPathSegmentProvider>() }
 
     // slider state synced with currentTime
     val sliderState = remember { SliderState(value = 0f) }
@@ -167,7 +174,7 @@ fun PlayerScreen() {
                 renderState.renderStateAtInto(playableBeatmap, { t.doubleValue }, reusableFrame)
 
                 // draw hit objects
-                drawObjects(reusableFrame, replayTimeline, playfield, textMeasurer, canvasWidth, canvasHeight, playableBeatmap.colors) { t.doubleValue }
+                drawObjects(reusableFrame, replayTimeline, playfield, textMeasurer, canvasWidth, canvasHeight, playableBeatmap.colors, sliderPathCacheMap) { t.doubleValue }
             }
         }
 
@@ -195,7 +202,7 @@ fun PlayerScreen() {
                 Button(
                     onClick = {
                         selectedReplay = label to assetPath
-                        currentTime.doubleValue = 0.0
+
                         isPlaying = false
                     }
                 ) {
@@ -252,6 +259,7 @@ private fun DrawScope.drawObjects(
     canvasWidth: Double,
     canvasHeight: Double,
     colors: List<RgbColor>,
+    sliderPathCacheMap: MutableMap<DrawableSlider, SliderPathSegmentProvider>,
     time: () -> Double
 ) {
     val circleRadiusPx = playfield.circleRadiusPx
@@ -273,7 +281,10 @@ private fun DrawScope.drawObjects(
                 drawHitCircle(obj, textMeasurer, x, y, circleRadiusPx, alpha, colors)
             }
             is DrawableSlider -> {
-                drawSlider(obj, playfield, textMeasurer, x, y, circleRadiusPx, alpha, colors)
+                val segmentProvider = sliderPathCacheMap.getOrPut(obj) {
+                    SliderPathCache(obj.hitObject.path)
+                }
+                drawSlider(obj, playfield, textMeasurer, x, y, circleRadiusPx, alpha, colors, segmentProvider)
             }
             is DrawableSpinner -> {
                 drawSpinner(obj, x, y, circleRadiusPx, alpha)

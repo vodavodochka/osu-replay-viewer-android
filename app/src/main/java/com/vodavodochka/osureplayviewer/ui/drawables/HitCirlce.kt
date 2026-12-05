@@ -37,7 +37,7 @@ fun DrawScope.drawHitCircle(
                 red = color.r.toFloat() / 255,
                 green = color.g.toFloat() / 255,
                 blue = color.b.toFloat() / 255,
-                alpha = (obj.approachCircleAlpha * alpha).toFloat()
+                alpha = obj.approachCircleAlpha.toFloat()
             ),
             radius = approachRadius.toFloat(),
             center = center,

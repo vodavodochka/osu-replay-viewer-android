@@ -21,6 +21,7 @@ import com.vodavodochka.osucore.beatmap.models.RgbColor
 import com.vodavodochka.osucore.playfield.Playfield
 import com.vodavodochka.osucore.processing.models.Slider
 import com.vodavodochka.osucore.render.model.DrawableSlider
+import com.vodavodochka.osucore.render.model.SliderPathSegmentProvider
 import com.vodavodochka.osucore.slider.CurveType
 import com.vodavodochka.osucore.slider.SliderCurve
 import com.vodavodochka.osucore.slider.SliderPath
@@ -36,13 +37,14 @@ fun DrawScope.drawSlider(
     radius: Double,
     alpha: Double,
     colors: List<RgbColor>,
+    segmentProvider: SliderPathSegmentProvider,
 ) {
 
     val slider = obj.hitObject
     val color = colors[slider.comboIndex % colors.size]
     val center = Offset(x.toFloat(), y.toFloat())
 
-    obj.updateScreenPath(playfield)
+    obj.updateScreenPath(playfield, segmentProvider)
 
     // slider body
     if (obj.isPathVisible) {
@@ -84,7 +86,7 @@ fun DrawScope.drawSlider(
                 red = color.r.toFloat() / 255,
                 green = color.g.toFloat() / 255,
                 blue = color.b.toFloat() / 255,
-                alpha = (obj.approachCircleAlpha * alpha).toFloat()
+                alpha = obj.approachCircleAlpha.toFloat()
             ),
             radius = approachRadius.toFloat(),
             center = center,
