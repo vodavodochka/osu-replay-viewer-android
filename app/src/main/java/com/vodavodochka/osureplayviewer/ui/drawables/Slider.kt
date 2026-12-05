@@ -21,13 +21,16 @@ import com.vodavodochka.osucore.beatmap.models.RgbColor
 import com.vodavodochka.osucore.playfield.Playfield
 import com.vodavodochka.osucore.processing.models.Slider
 import com.vodavodochka.osucore.render.model.DrawableSlider
-import com.vodavodochka.osucore.render.model.SliderPathSegmentProvider
 import com.vodavodochka.osucore.slider.CurveType
 import com.vodavodochka.osucore.slider.SliderCurve
 import com.vodavodochka.osucore.slider.SliderPath
 import com.vodavodochka.osucore.slider.Vec2
 import com.vodavodochka.osureplayviewer.ui.drawables.drawCenteredText
 
+
+/**
+ * Draw osu beatmap Slider on canvas
+ */
 fun DrawScope.drawSlider(
     obj: DrawableSlider,
     playfield: Playfield,
@@ -37,18 +40,18 @@ fun DrawScope.drawSlider(
     radius: Double,
     alpha: Double,
     colors: List<RgbColor>,
-    segmentProvider: SliderPathSegmentProvider,
+    segmentProvider: SliderPathCache,
 ) {
 
     val slider = obj.hitObject
     val color = colors[slider.comboIndex % colors.size]
     val center = Offset(x.toFloat(), y.toFloat())
 
-    obj.updateScreenPath(playfield, segmentProvider)
+    segmentProvider.updateScreenPath(playfield, obj)
 
     // slider body
-    if (obj.isPathVisible) {
-        val composePath = obj.cachedScreenPath.asComposePath()
+    if (segmentProvider.isPathVisible) {
+        val composePath = segmentProvider.cachedScreenPath.asComposePath()
 
         //slider border
         drawPath(
@@ -146,46 +149,4 @@ fun DrawScope.drawSlider(
             )
         }
     }
-}
-
-//@Preview
-//@Composable
-private fun SliderPreview() {
-    val playfield = Playfield(screenWidth = 800f, screenHeight = 600f, circleSize = 4f)
-    val points = listOf(Vec2(100.0, 100.0), Vec2(300.0, 200.0), Vec2(400.0, 100.0))
-    val sliderCurve = SliderCurve(type = CurveType.Linear, points = points)
-    val sliderPath = SliderPath(curve = sliderCurve, expectedLength = 400.0)
-    val slider = Slider(
-        position = Vec2(100.0, 100.0),
-        startTime = 0.0,
-        hitSound = 0,
-        isNewCombo = false,
-        comboSkip = 0,
-        path = sliderPath,
-        slides = 1,
-        duration = 1000.0
-    ).apply {
-        comboIndex = 0
-    }
-    val drawableSlider = DrawableSlider(
-        hitObject = slider,
-        alpha = 1.0,
-        ballPosition = points[1],
-        isBallActive = true
-    ).apply {
-        approachCircleAlpha = 1.0
-        approachCircleScale = 2.5
-    }
-
-//    Canvas(modifier = Modifier.fillMaxSize()) {
-//        drawSlider(
-//            obj = drawableSlider,
-//            playfield = playfield,
-//            x = 200.0,
-//            y = 200.0,
-//            radius = playfield.circleRadiusPx,
-//            alpha = 1.0,
-//            colors = listOf(RgbColor(255, 0, 0)),
-//        )
-//    }
 }

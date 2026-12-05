@@ -9,11 +9,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,14 +42,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vodavodochka.osucore.beatmap.models.RgbColor
+import com.vodavodochka.osucore.mods.models.Mod
 import com.vodavodochka.osucore.playfield.Playfield
+import com.vodavodochka.osucore.processing.models.Slider
 import com.vodavodochka.osucore.render.RenderState
 import com.vodavodochka.osucore.render.model.CursorState
 import com.vodavodochka.osucore.render.model.DrawableHitCircle
 import com.vodavodochka.osucore.render.model.DrawableObject
 import com.vodavodochka.osucore.render.model.DrawableSlider
 import com.vodavodochka.osucore.render.model.DrawableSpinner
-import com.vodavodochka.osucore.render.model.SliderPathSegmentProvider
 import com.vodavodochka.osucore.replay.models.ReplayTimeline
 import com.vodavodochka.osureplayviewer.data.TestFiles
 import com.vodavodochka.osureplayviewer.ui.drawables.SliderPathCache
@@ -129,27 +136,18 @@ fun PlayerScreen() {
     // text measurer for drawing combo numbers on circles
     val textMeasurer = rememberTextMeasurer()
 
-    // Cache for slider path segment providers
-    val sliderPathCacheMap = remember { mutableMapOf<DrawableSlider, SliderPathSegmentProvider>() }
+    // Cache for slider path segment providers (created once per DrawableSlider)
+    val sliderPathCacheMap = remember { mutableMapOf<DrawableSlider, SliderPathCache>() }
 
-    // slider state synced with currentTime
-    val sliderState = remember { SliderState(value = 0f) }
-    LaunchedEffect(currentTime, maxTime) {
-        if (!sliderState.isDragging) {
-            sliderState.value = (currentTime.doubleValue / maxTime).coerceIn(0.0, 1.0).toFloat()
-        }
-    }
-
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // canvas for gameplay area
+    // Horizontal layout: gameplay on left, controls on right
+    Row(modifier = Modifier.fillMaxSize()) {
+        // Gameplay area - takes most of the horizontal space
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .weight(1f, fill = true)
                 .background(Color.Black)
+                .aspectRatio(16f / 9f)
+                .padding(8.dp)
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val canvasWidth = size.width.toDouble()
@@ -169,86 +167,155 @@ fun PlayerScreen() {
                     style = Stroke(width = 2f)
                 )
 
-                //read time in draw phase and update render state into reusable list
-                val t = currentTime
-                renderState.renderStateAtInto(playableBeatmap, { t.doubleValue }, reusableFrame)
+                // read time in draw phase and update render state into reusable list
+                val t = currentTime.doubleValue
+                renderState.renderStateAtInto(playableBeatmap, t, reusableFrame)
 
                 // draw hit objects
-                drawObjects(reusableFrame, replayTimeline, playfield, textMeasurer, canvasWidth, canvasHeight, playableBeatmap.colors, sliderPathCacheMap) { t.doubleValue }
+                drawObjects(reusableFrame, replayTimeline, playfield, textMeasurer, canvasWidth, canvasHeight, playableBeatmap.colors, sliderPathCacheMap, t)
             }
         }
 
-        // playback controls + replay picker(hardcoded for tests)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(onClick = {
+        // Controls panel on the right
+        ControlsPanel(
+            isPlaying = isPlaying,
+            onPlayPauseClick = {
                 if (!isPlaying && currentTime.doubleValue >= maxTime) currentTime.doubleValue = 0.0
                 isPlaying = !isPlaying
-            }) {
-                Text(if (isPlaying) "Pause" else "Play")
-            }
-            Button(onClick = { playbackSpeed = if (playbackSpeed >= 2f) 0.25f else playbackSpeed * 2f }) {
-                Text("${playbackSpeed}x")
-            }
-        }
+            },
+            playbackSpeed = playbackSpeed,
+            onSpeedClick = { playbackSpeed = if (playbackSpeed >= 2f) 0.25f else playbackSpeed * 2f },
+            selectedReplay = selectedReplay,
+            onReplaySelected = { label, assetPath ->
+                selectedReplay = label to assetPath
+                isPlaying = false
+            },
+            currentTimeState = currentTime,
+            maxTime = maxTime
+        )
+    }
+}
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+
+
+@Composable
+private fun ControlsPanel(
+    isPlaying: Boolean,
+    onPlayPauseClick: () -> Unit,
+    playbackSpeed: Float,
+    onSpeedClick: () -> Unit,
+    selectedReplay: Pair<String, String>,
+    onReplaySelected: (String, String) -> Unit,
+    currentTimeState: androidx.compose.runtime.MutableDoubleState,
+    maxTime: Double
+) {
+    Surface(
+        modifier = Modifier
+            .width(320.dp)
+            .fillMaxHeight()
+            .padding(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 4.dp
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            TestFiles.availableReplays().forEach { [label, assetPath] ->
-                Button(
-                    onClick = {
-                        selectedReplay = label to assetPath
-
-                        isPlaying = false
-                    }
-                ) {
-                    Text(label, fontSize = 12.sp)
+            // Playback controls
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onPlayPauseClick, modifier = Modifier.weight(1f)) {
+                    Text(if (isPlaying) "Pause" else "Play")
+                }
+                Button(onClick = onSpeedClick, modifier = Modifier.weight(1f)) {
+                    Text("${playbackSpeed}x")
                 }
             }
+
+            // Replay picker
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Replays", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TestFiles.availableReplays().forEach { [label, assetPath] ->
+                        val isSelected = selectedReplay.first == label
+                        Card(
+                            onClick = { onReplaySelected(label, assetPath) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isSelected)
+                                    MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerHighest
+                            )
+                        ) {
+                            Text(
+                                text = label,
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                color = if (isSelected)
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                    else MaterialTheme.colorScheme.onSurface,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Time slider
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = formatTime(currentTimeState.doubleValue),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                PlaybackSlider(
+                    currentTime = currentTimeState.doubleValue,
+                    maxTime = maxTime,
+                    onSeek = { newTime -> currentTimeState.doubleValue = newTime }
+                )
+                Text(
+                    text = "Time: ${formatTime(currentTimeState.doubleValue)} / ${formatTime(maxTime)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+            }
         }
-
-        //time slider
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            TimeText { currentTime.doubleValue }
-            Slider(
-                state = sliderState,
-                onValueChange = { newValue ->
-                    sliderState.value = newValue
-                    currentTime.doubleValue = newValue.toDouble() * maxTime
-
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        //current time display
-        PlaybackTimeText({ currentTime.doubleValue }, maxTime)
-
-
     }
 }
 
 @Composable
-private fun TimeText(currentTime: () -> Double) {
-    Text(
-        text = formatTime(currentTime()) ,
-        fontSize = 16.sp,
-        color = Color.White
+private fun PlaybackSlider(
+    currentTime: Double,
+    maxTime: Double,
+    onSeek: (Double) -> Unit
+) {
+    val sliderState = rememberSliderState()
+
+    if (!sliderState.isDragging && maxTime > 0) {
+        sliderState.value = (currentTime / maxTime)
+            .coerceIn(0.0, 1.0)
+            .toFloat()
+    }
+
+    Slider(
+        state = sliderState,
+        onValueChange = { newValue ->
+            sliderState.value = newValue
+            onSeek(newValue * maxTime)
+        },
+        onValueChangeFinished = {
+            onSeek(sliderState.value * maxTime)
+        },
+        modifier = Modifier.fillMaxWidth()
     )
 }
 
-@Composable
-private fun PlaybackTimeText(currentTime: () -> Double, maxTime: Double) {
-    Text(
-        text = "Time: ${formatTime(currentTime())} / ${formatTime(maxTime)}",
-        fontSize = 14.sp,
-        color = Color.White.copy(alpha = 0.7f),
-        modifier = Modifier.padding(16.dp)
-    )
+private fun formatTime(ms: Double): String {
+    val totalSeconds = (ms / 1000).toLong()
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    val millis = (ms % 1000).toLong()
+    return String.format(Locale.ROOT, "%02d:%02d.%03d", minutes, seconds, millis)
 }
 
 private fun DrawScope.drawObjects(
@@ -259,11 +326,11 @@ private fun DrawScope.drawObjects(
     canvasWidth: Double,
     canvasHeight: Double,
     colors: List<RgbColor>,
-    sliderPathCacheMap: MutableMap<DrawableSlider, SliderPathSegmentProvider>,
-    time: () -> Double
+    sliderPathCacheMap: MutableMap<DrawableSlider, SliderPathCache>,
+    time: Double
 ) {
     val circleRadiusPx = playfield.circleRadiusPx
-    val t = time()
+    val t = time
 
     for (obj in frame) {
         val screenPos = playfield.objectToScreen(obj.position.x, obj.position.y, obj.hitObject.stackHeight)
@@ -306,12 +373,4 @@ private fun DrawScope.drawObjects(
     drawCursorTrail(cursorTrail, playfield, circleRadiusPx)
 
     cursor?.let { cur -> drawCursor(cur, playfield, circleRadiusPx) }
-}
-
-private fun formatTime(ms: Double): String {
-    val totalSeconds = (ms / 1000).toLong()
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    val millis = (ms % 1000).toLong()
-    return String.format(Locale.ROOT, "%02d:%02d.%03d", minutes, seconds, millis)
 }

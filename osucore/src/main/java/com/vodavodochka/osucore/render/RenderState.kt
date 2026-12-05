@@ -30,6 +30,11 @@ import kotlin.math.min
 //stateful playback renderer. Use one instance per player and call it from one thread.
 //backward time jump resets the active-object cursor and rebuilds the active set.
 
+
+/**
+ *Stateful playback renderer. Use one instance per player and call it from one thread.
+ *Backward time jump resets the active-object cursor and rebuilds the active set.
+ */
 class RenderState {
     companion object {
         const val HIT_FADE_IN = 400.0
@@ -44,7 +49,7 @@ class RenderState {
 
     fun renderStateAt(beatmap: PlayableBeatmap, replayTimeline: ReplayTimeline, t: Double, trailDurationMs: Double): RenderFrame {
         val currentFrame = ArrayList<DrawableObject>()
-        renderStateAtInto(beatmap, { t }, currentFrame)
+        renderStateAtInto(beatmap, t, currentFrame)
 
         val drawableObjects = ArrayList<DrawableObject>(currentFrame.size).apply {
             for (drawable in currentFrame) {
@@ -88,46 +93,45 @@ class RenderState {
     //so consume them immediately and do not retain them as a previous-frame snapshot.
     fun renderStateAtInto(
         beatmap: PlayableBeatmap,
-        time: () -> Double,
+        time: Double,
         output: MutableList<DrawableObject>,
     ) {
-        val t = time()
 
         if (preparedBeatmap !== beatmap) prepare(beatmap)
 
         output.clear()
 
-        if (t < lastTime) {
+        if (time < lastTime) {
             activeObjects.clear()
             nextObjectIndex = 0
         }
-        lastTime = t
+        lastTime = time
 
-        while(nextObjectIndex < timeline.size && timeline[nextObjectIndex].fadeInStart <= t) {
+        while(nextObjectIndex < timeline.size && timeline[nextObjectIndex].fadeInStart <= time) {
             val candidate = timeline[nextObjectIndex]
             nextObjectIndex++
-            if (candidate.fadeOutEnd > t) {
+            if (candidate.fadeOutEnd > time) {
                 insertActiveObject(candidate)
             }
         }
 
         //clear active objects out of "invisible" objects
-        compactActiveObjects(t)
+        compactActiveObjects(time)
 
         // Keep ascending depth so the renderer can draw from the end of the list.
         for (timedObject in activeObjects) {
             val drawable = timedObject.drawable
-            drawable.alpha = alphaAt(timedObject, t)
+            drawable.alpha = alphaAt(timedObject, time)
             timedObject.approachCircleTiming?.let { timing ->
-                updateApproachCircle(drawable, timing, t)
+                updateApproachCircle(drawable, timing, time)
             }
             if (drawable is DrawableSlider) {
                 val slider = drawable.hitObject
-                drawable.isBallActive = t >= slider.startTime && t <= slider.endTime
-                drawable.isCompleted = t > slider.endTime
-                drawable.ballPosition = slider.ballPosition(t)
+                drawable.isBallActive = time >= slider.startTime && time <= slider.endTime
+                drawable.isCompleted = time > slider.endTime
+                drawable.ballPosition = slider.ballPosition(time)
 
-                val timeSinceStart = t - slider.startTime
+                val timeSinceStart = time - slider.startTime
                 val duration = slider.duration
                 val slides = slider.slides.coerceAtLeast(1)
                 if (duration > 0.0 && timeSinceStart >= 0.0) {
@@ -143,7 +147,7 @@ class RenderState {
                 }
             }
             if (drawable is DrawableSpinner) {
-                drawable.progress = drawable.hitObject.progress(t)
+                drawable.progress = drawable.hitObject.progress(time)
             }
             output.add(drawable)
         }

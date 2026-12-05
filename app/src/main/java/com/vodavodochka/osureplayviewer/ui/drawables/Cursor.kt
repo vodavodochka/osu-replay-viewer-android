@@ -10,6 +10,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import com.vodavodochka.osucore.playfield.Playfield
 import com.vodavodochka.osucore.slider.Vec2
 
+
+/**
+ * Draw osu replay cursor trail
+ */
 fun DrawScope.drawCursorTrail(
     trail: List<Vec2>,
     playfield: Playfield,
@@ -40,6 +44,10 @@ fun DrawScope.drawCursorTrail(
     )
 }
 
+
+/**
+ * Draw osu replay cursor
+ */
 fun DrawScope.drawCursor(
     cursor: com.vodavodochka.osucore.render.model.CursorState,
     playfield: Playfield,

@@ -7,6 +7,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.vodavodochka.osucore.render.model.DrawableSpinner
 
+
+/**
+ * Draw osu beatmap Spinner on canvas
+ */
 fun DrawScope.drawSpinner(
     obj: DrawableSpinner,
     x: Double,
