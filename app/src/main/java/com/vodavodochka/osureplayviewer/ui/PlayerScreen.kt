@@ -23,44 +23,38 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.vodavodochka.osucore.beatmap.models.Beatmap
-import com.vodavodochka.osucore.beatmap.models.BeatmapEvents
-import com.vodavodochka.osucore.beatmap.models.DifficultySettings
 import com.vodavodochka.osucore.beatmap.models.RgbColor
-import com.vodavodochka.osucore.beatmap.models.TimingPoint
-import com.vodavodochka.osucore.mods.DifficultyAdjuster
-import com.vodavodochka.osucore.mods.models.Mod
 import com.vodavodochka.osucore.playfield.Playfield
-import com.vodavodochka.osucore.processing.BeatmapProcessor
-import com.vodavodochka.osucore.processing.models.PlayableBeatmap
 import com.vodavodochka.osucore.render.RenderState
-import com.vodavodochka.osucore.render.model.RenderFrame
-import com.vodavodochka.osucore.slider.Vec2
+import com.vodavodochka.osucore.render.model.CursorState
+import com.vodavodochka.osucore.render.model.DrawableHitCircle
+import com.vodavodochka.osucore.render.model.DrawableObject
+import com.vodavodochka.osucore.render.model.DrawableSlider
+import com.vodavodochka.osucore.render.model.DrawableSpinner
+import com.vodavodochka.osucore.replay.models.ReplayTimeline
 import com.vodavodochka.osureplayviewer.data.TestFiles
 import com.vodavodochka.osureplayviewer.ui.drawables.drawCursor
 import com.vodavodochka.osureplayviewer.ui.drawables.drawCursorTrail
 import com.vodavodochka.osureplayviewer.ui.drawables.drawHitCircle
 import com.vodavodochka.osureplayviewer.ui.drawables.drawSlider
 import com.vodavodochka.osureplayviewer.ui.drawables.drawSpinner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
 
 
 @Preview
@@ -70,20 +64,34 @@ fun PlayerScreen() {
 
     // load example beatmap + replay from testFiles assets
     var selectedReplay by remember { mutableStateOf(TestFiles.availableReplays().first()) }
-    val loaded = remember(selectedReplay) {
-        TestFiles.loadReplay(context, selectedReplay.second, selectedReplay.first.contains("HR"))
+    var loadedReplay by remember { mutableStateOf<TestFiles.LoadedReplay?>(null) }
+
+    LaunchedEffect(selectedReplay) {
+        loadedReplay = withContext(Dispatchers.IO) {
+            TestFiles.loadReplay(context, selectedReplay.second, selectedReplay.first.contains("HR"))
+        }
     }
-    val beatmap = loaded.beatmap
-    val difficulty = remember(beatmap, loaded.replay) {
-        DifficultyAdjuster.adjust(beatmap.difficulty, Mod.fromBits(loaded.replay.mods))
+
+    val loaded = loadedReplay
+    if (loaded == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Loading...", color = Color.White)
+        }
+        return
     }
-    val playableBeatmap = remember(beatmap, difficulty) {
-        BeatmapProcessor.process(beatmap, difficulty)
-    }
+
+    val playableBeatmap = loaded.playableBeatmap
     val replayTimeline = loaded.replayTimeline
+    val difficulty = playableBeatmap.difficulty
 
     // render state for drawing
     val renderState = remember { RenderState() }
+    val reusableFrame = remember { ArrayList<DrawableObject>() }
 
     // time control
     var currentTime by remember { mutableDoubleStateOf(0.0) }
@@ -107,11 +115,6 @@ fun PlayerScreen() {
                 break
             }
         }
-    }
-
-    // calculate render frame at current time
-    val renderFrame = remember(playableBeatmap, replayTimeline, currentTime) {
-        renderState.renderStateAt(playableBeatmap, replayTimeline, currentTime, 100.0)
     }
 
     // playfield factory
@@ -138,7 +141,7 @@ fun PlayerScreen() {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(4f / 3f)
+                .aspectRatio(16f / 9f)
                 .background(Color.Black)
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -146,16 +149,25 @@ fun PlayerScreen() {
                 val canvasHeight = size.height.toDouble()
                 val playfield = playfieldFor(size.width, size.height)
 
+                val pfLeft = playfield.offsetX.toFloat()
+                val pfTop = playfield.offsetY.toFloat()
+                val pfWidth = (Playfield.WIDTH * playfield.scale).toFloat()
+                val pfHeight = (Playfield.HEIGHT * playfield.scale).toFloat()
+
                 // draw playfield border
                 drawRect(
                     color = Color.White.copy(alpha = 0.3f),
-                    topLeft = Offset.Zero,
-                    size = size,
+                    topLeft = Offset(pfLeft, pfTop),
+                    size = androidx.compose.ui.geometry.Size(pfWidth, pfHeight),
                     style = Stroke(width = 2f)
                 )
 
+                //read time in draw phase and update render state into reusable list
+                val t = currentTime
+                renderState.renderStateAtInto(playableBeatmap, t, reusableFrame)
+
                 // draw hit objects
-                drawObjects(renderFrame, playfield, textMeasurer, canvasWidth, canvasHeight, beatmap.comboColors)
+                drawObjects(reusableFrame, replayTimeline, playfield, textMeasurer, canvasWidth, canvasHeight, playableBeatmap.colors, t)
             }
         }
 
@@ -217,41 +229,55 @@ fun PlayerScreen() {
 }
 
 private fun DrawScope.drawObjects(
-    frame: RenderFrame,
+    frame: List<DrawableObject>,
+    replayTimeline: ReplayTimeline,
     playfield: Playfield,
     textMeasurer: TextMeasurer,
     canvasWidth: Double,
     canvasHeight: Double,
-    colors: List<RgbColor>
+    colors: List<RgbColor>,
+    t: Double
 ) {
     val circleRadiusPx = playfield.circleRadiusPx
 
-    for (obj in frame.objects) {
-        val screenPos = playfield.objectToScreen(obj.position.x, obj.position.y)
+    for (obj in frame) {
+        val screenPos = playfield.objectToScreen(obj.position.x, obj.position.y, obj.hitObject.stackHeight)
         val x = screenPos.x
         val y = screenPos.y
 
-        if (x < -circleRadiusPx || x > canvasWidth + circleRadiusPx ||
-            y < -circleRadiusPx || y > canvasHeight + circleRadiusPx) continue
+        if (obj !is DrawableSlider &&
+            (x < -circleRadiusPx || x > canvasWidth + circleRadiusPx ||
+             y < -circleRadiusPx || y > canvasHeight + circleRadiusPx)) continue
 
         val alpha = obj.alpha
 
         when (obj) {
-            is com.vodavodochka.osucore.render.model.DrawableHitCircle -> {
+            is DrawableHitCircle -> {
                 drawHitCircle(obj, textMeasurer, x, y, circleRadiusPx, alpha, colors)
             }
-            is com.vodavodochka.osucore.render.model.DrawableSlider -> {
+            is DrawableSlider -> {
                 drawSlider(obj, playfield, textMeasurer, x, y, circleRadiusPx, alpha, colors)
             }
-            is com.vodavodochka.osucore.render.model.DrawableSpinner -> {
+            is DrawableSpinner -> {
                 drawSpinner(obj, x, y, circleRadiusPx, alpha)
             }
         }
     }
 
-    drawCursorTrail(frame.cursorTrail, playfield, circleRadiusPx)
+    val cursorPosition = replayTimeline.cursorAt(t)
+    val cursor = cursorPosition?.let { position ->
+        replayTimeline.keysAt(t)?.let { keys -> CursorState(position, keys) }
+    }
+    val trailStartTime = max(t - 100.0, min(t, replayTimeline.startTime ?: t))
+    val cursorTrail = if (cursor != null) {
+        replayTimeline.positionsBetween(trailStartTime, t)
+    } else {
+        emptyList()
+    }
 
-    frame.cursor?.let { cursor -> drawCursor(cursor, playfield, circleRadiusPx) }
+    drawCursorTrail(cursorTrail, playfield, circleRadiusPx)
+
+    cursor?.let { cur -> drawCursor(cur, playfield, circleRadiusPx) }
 }
 
 private fun formatTime(ms: Double): String {

@@ -16,6 +16,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.graphics.asComposePath
 import com.vodavodochka.osucore.beatmap.models.RgbColor
 import com.vodavodochka.osucore.playfield.Playfield
 import com.vodavodochka.osucore.processing.models.Slider
@@ -38,26 +39,18 @@ fun DrawScope.drawSlider(
 ) {
 
     val slider = obj.hitObject
-    val color = colors[slider.comboIndex]
+    val color = colors[slider.comboIndex % colors.size]
     val center = Offset(x.toFloat(), y.toFloat())
 
-    val visiblePoints = obj.currentVisiblePoints()
+    obj.updateScreenPath(playfield)
 
-    if (visiblePoints.size >= 2) {
-        val path = Path().apply {
-            val startPoint = playfield.objectToScreen(visiblePoints[0].x, visiblePoints[0].y)
-            moveTo(startPoint.x.toFloat(), startPoint.y.toFloat())
-
-            for (i in 1 until visiblePoints.size) {
-                val point = visiblePoints[i]
-                val screenPoint = playfield.objectToScreen(point.x, point.y)
-                lineTo(screenPoint.x.toFloat(), screenPoint.y.toFloat())
-            }
-        }
+    // slider body
+    if (obj.isPathVisible) {
+        val composePath = obj.cachedScreenPath.asComposePath()
 
         //slider border
         drawPath(
-            path = path,
+            path = composePath,
             color = Color.White.copy(alpha = (alpha * 0.5).toFloat()),
             style = Stroke(
                 width = (radius * 2).toFloat(),
@@ -68,7 +61,7 @@ fun DrawScope.drawSlider(
 
         //slider body
         drawPath(
-            path = path,
+            path = composePath,
             color = Color(
                 red = color.r.toFloat() / 255,
                 green = color.g.toFloat() / 255,
@@ -81,74 +74,74 @@ fun DrawScope.drawSlider(
                 join = StrokeJoin.Round
             )
         )
+    }
 
-        //slider head approach circle
-        if (obj.approachCircleAlpha > 0.01) {
-            val approachRadius = radius * obj.approachCircleScale
-            drawCircle(
-                color = Color(
-                    red = color.r.toFloat() / 255,
-                    green = color.g.toFloat() / 255,
-                    blue = color.b.toFloat() / 255,
-                    alpha = alpha.toFloat()
-                ),
-                radius = approachRadius.toFloat(),
-                center = center,
-                style = Stroke(width = (radius * 0.15).toFloat())
-            )
-        }
-
-        //slider head
+    //slider head approach circle
+    if (obj.approachCircleAlpha > 0.01) {
+        val approachRadius = radius * obj.approachCircleScale
         drawCircle(
             color = Color(
                 red = color.r.toFloat() / 255,
                 green = color.g.toFloat() / 255,
                 blue = color.b.toFloat() / 255,
-                alpha = alpha.toFloat()
+                alpha = (obj.approachCircleAlpha * alpha).toFloat()
             ),
-            radius = radius.toFloat(),
-            center = center
+            radius = approachRadius.toFloat(),
+            center = center,
+            style = Stroke(width = (radius * 0.15).toFloat())
+        )
+    }
+
+    //slider head
+    drawCircle(
+        color = Color(
+            red = color.r.toFloat() / 255,
+            green = color.g.toFloat() / 255,
+            blue = color.b.toFloat() / 255,
+            alpha = alpha.toFloat()
+        ),
+        radius = radius.toFloat(),
+        center = center
+    )
+
+    drawCircle(
+        color = Color.White.copy(alpha = alpha.toFloat()),
+        radius = radius.toFloat(),
+        center = center,
+        style = Stroke(width = (radius * 0.1).toFloat())
+    )
+
+    //slider ball
+    if (obj.isBallActive) {
+        val ballPos = playfield.objectToScreen(obj.ballPosition.x, obj.ballPosition.y, slider.stackHeight)
+        val ballCenter = Offset(ballPos.x.toFloat(), ballPos.y.toFloat())
+        val ballRadius = radius * 1.1
+
+        drawCircle(
+            color = Color.Yellow.copy(alpha = alpha.toFloat()),
+            radius = ballRadius.toFloat(),
+            center = ballCenter
         )
 
         drawCircle(
-            color = Color.White.copy(alpha = obj.alpha.toFloat()),
-            radius = radius.toFloat(),
-            center = center,
+            color = Color.White.copy(alpha = alpha.toFloat()),
+            radius = ballRadius.toFloat(),
+            center = ballCenter,
             style = Stroke(width = (radius * 0.1).toFloat())
         )
+    }
 
-        //slider ball
-        if (obj.isBallActive) {
-            val ballPos = playfield.objectToScreen(obj.ballPosition.x, obj.ballPosition.y)
-            val ballCenter = Offset(ballPos.x.toFloat(), ballPos.y.toFloat())
-            val ballRadius = radius * 1.1
-
-            drawCircle(
-                color = Color.Yellow.copy(alpha = alpha.toFloat()),
-                radius = ballRadius.toFloat(),
-                center = ballCenter
-            )
-
-            drawCircle(
+    //combo number inside slider head
+    if (!obj.isBallActive && !obj.isCompleted) {
+        val comboNumber = slider.indexInCombo
+        if (comboNumber > 0) {
+            drawCenteredText(
+                textMeasurer = textMeasurer,
+                text = comboNumber.toString(),
+                center = center,
                 color = Color.White.copy(alpha = alpha.toFloat()),
-                radius = ballRadius.toFloat(),
-                center = ballCenter,
-                style = Stroke(width = (radius * 0.1).toFloat())
+                fontSize = (radius * 0.8).toFloat()
             )
-        }
-
-        //combo number inside slider head
-        if (!obj.isBallActive && !obj.isCompleted) {
-            val comboNumber = slider.indexInCombo
-            if (comboNumber > 0) {
-                drawCenteredText(
-                    textMeasurer = textMeasurer,
-                    text = comboNumber.toString(),
-                    center = center,
-                    color = Color.White.copy(alpha = alpha.toFloat()),
-                    fontSize = (radius * 0.8).toFloat()
-                )
-            }
         }
     }
 }

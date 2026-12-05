@@ -1,5 +1,7 @@
 package com.vodavodochka.osucore.slider
 
+import android.graphics.Path as AndroidPath
+import android.graphics.PathMeasure as AndroidPathMeasure
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -31,6 +33,8 @@ class SliderCurve(val type: CurveType, val points: List<Vec2>) {
 
 class SliderPath(curve: SliderCurve, val expectedLength: Double) {
     val points: List<Vec2>
+    val androidPath: AndroidPath
+    val pathMeasure: AndroidPathMeasure
 
     private val cumulative: DoubleArray
 
@@ -78,6 +82,25 @@ class SliderPath(curve: SliderCurve, val expectedLength: Double) {
 
         points = pts
         cumulative = cum.toDoubleArray()
+
+        //calculate path once per slider object call not every frame
+        androidPath = AndroidPath().apply {
+            if (points.isNotEmpty()) {
+                moveTo(points[0].x.toFloat(), points[0].y.toFloat())
+                for (i in 1 until points.size) {
+                    lineTo(points[i].x.toFloat(), points[i].y.toFloat())
+                }
+            }
+        }
+        pathMeasure = AndroidPathMeasure(androidPath, false)
+    }
+
+    //fill segment on each slider slide
+    fun fillSegmentPath(startProgress: Double, endProgress: Double, dstPath: AndroidPath): Boolean {
+        dstPath.rewind()
+        if (startProgress >= endProgress || expectedLength <= 0.0) return false
+        val len = pathMeasure.length
+        return pathMeasure.getSegment((startProgress * len).toFloat(), (endProgress * len).toFloat(), dstPath, true)
     }
 
     fun positionAt(progress: Double): Vec2 {
@@ -105,36 +128,36 @@ class SliderPath(curve: SliderCurve, val expectedLength: Double) {
         return positionAt(p)
     }
 
-    fun subPath(startProgress: Double, endProgress: Double): List<Vec2> {
-        val p1 = startProgress.coerceIn(0.0, 1.0)
-        val p2 = endProgress.coerceIn(0.0, 1.0)
-        if (p1 >= p2) return listOf(positionAt(p1))
-        if (points.size <= 1 || expectedLength <= 0.0) return points
-
-        val d1 = p1 * expectedLength
-        val d2 = p2 * expectedLength
-
-        val startPos = positionAt(p1)
-        val endPos = positionAt(p2)
-
-        val result = ArrayList<Vec2>()
-        result.add(startPos)
-
-        for (i in points.indices) {
-            val dist = cumulative.getOrElse(i) { 0.0 }
-            if (dist > d1 && dist < d2) {
-                if (result.last().distanceTo(points[i]) > 1e-4) {
-                    result.add(points[i])
-                }
-            }
-        }
-
-        if (result.last().distanceTo(endPos) > 1e-4) {
-            result.add(endPos)
-        }
-
-        return result
-    }
+//    fun subPath(startProgress: Double, endProgress: Double): List<Vec2> {
+//        val p1 = startProgress.coerceIn(0.0, 1.0)
+//        val p2 = endProgress.coerceIn(0.0, 1.0)
+//        if (p1 >= p2) return listOf(positionAt(p1))
+//        if (points.size <= 1 || expectedLength <= 0.0) return points
+//
+//        val d1 = p1 * expectedLength
+//        val d2 = p2 * expectedLength
+//
+//        val startPos = positionAt(p1)
+//        val endPos = positionAt(p2)
+//
+//        val result = ArrayList<Vec2>()
+//        result.add(startPos)
+//
+//        for (i in points.indices) {
+//            val dist = cumulative.getOrElse(i) { 0.0 }
+//            if (dist > d1 && dist < d2) {
+//                if (result.last().distanceTo(points[i]) > 1e-4) {
+//                    result.add(points[i])
+//                }
+//            }
+//        }
+//
+//        if (result.last().distanceTo(endPos) > 1e-4) {
+//            result.add(endPos)
+//        }
+//
+//        return result
+//    }
 
     private companion object {
         fun splitAtRedPoints(points: List<Vec2>): List<List<Vec2>> {

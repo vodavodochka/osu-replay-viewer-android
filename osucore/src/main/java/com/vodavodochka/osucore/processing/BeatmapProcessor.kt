@@ -9,7 +9,8 @@ object BeatmapProcessor {
     fun process(beatmap: Beatmap, difficulty: AdjustedDifficulty): PlayableBeatmap {
         val timing = TimingLookup(beatmap.timingPoints)
         val objects = HitObjectFactory.create(beatmap.hitObjects, beatmap.difficulty.sliderMultiplier, timing)
-        ComboAssigner.assignCombo(objects, beatmap.comboColors)
+        val colors = beatmap.comboColors.ifEmpty { DEFAULT_OSU_COLORS }
+        ComboAssigner.assignCombo(objects, colors)
         StackCalculator.applyStacking(objects, difficulty, beatmap.stackLeniency, beatmap.formatVersion)
         return PlayableBeatmap(
             objects = objects,
@@ -20,6 +21,7 @@ object BeatmapProcessor {
             bg = beatmap.events.backgroundFilename,
             video = beatmap.events.videoFilename,
             videoOffset = beatmap.events.videoOffset,
+            colors = colors,
         )
     }
 

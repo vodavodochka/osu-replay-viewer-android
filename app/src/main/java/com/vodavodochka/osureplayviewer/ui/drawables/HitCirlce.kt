@@ -26,7 +26,7 @@ fun DrawScope.drawHitCircle(
     colors: List<RgbColor>,
 ) {
     val hitCircle = obj.hitObject
-    val color = colors[hitCircle.comboIndex]
+    val color = colors[hitCircle.comboIndex % colors.size]
     val center = Offset(x.toFloat(), y.toFloat())
 
     //approach circle
@@ -37,7 +37,7 @@ fun DrawScope.drawHitCircle(
                 red = color.r.toFloat() / 255,
                 green = color.g.toFloat() / 255,
                 blue = color.b.toFloat() / 255,
-                alpha = alpha.toFloat()
+                alpha = (obj.approachCircleAlpha * alpha).toFloat()
             ),
             radius = approachRadius.toFloat(),
             center = center,
