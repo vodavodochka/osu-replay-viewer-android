@@ -13,7 +13,7 @@ class Playfield (
 ) {
     companion object {
         const val WIDTH = 512.0
-        const val HEIGHT = 384.0
+        const val HEIGHT = 384.0 - 8.0
     }
 
     val scale: Double = min(
@@ -22,7 +22,7 @@ class Playfield (
     )
 
     val offsetX = (screenWidth - WIDTH * scale) / 2.0
-    val offsetY = (screenHeight - HEIGHT * scale) / 2.0  - 8.0
+    val offsetY = (screenHeight - HEIGHT * scale) / 2.0
 
     val circleRadiusOsu: Double = 54.4 - 4.48 * circleSize
     val circleRadiusPx: Double = circleRadiusOsu * scale

@@ -42,9 +42,9 @@ class RenderState {
     private var nextObjectIndex = 0
     private var lastTime = Double.NEGATIVE_INFINITY
 
-    fun renderStateAt(beatmap: PlayableBeatmap, replayTimeline: ReplayTimeline, t: Double, trailDurationMs: Double, ): RenderFrame {
+    fun renderStateAt(beatmap: PlayableBeatmap, replayTimeline: ReplayTimeline, t: Double, trailDurationMs: Double): RenderFrame {
         val currentFrame = ArrayList<DrawableObject>()
-        renderStateAtInto(beatmap, t, currentFrame)
+        renderStateAtInto(beatmap, { t }, currentFrame)
 
         val drawableObjects = ArrayList<DrawableObject>(currentFrame.size).apply {
             for (drawable in currentFrame) {
@@ -88,9 +88,11 @@ class RenderState {
     //so consume them immediately and do not retain them as a previous-frame snapshot.
     fun renderStateAtInto(
         beatmap: PlayableBeatmap,
-        t: Double,
+        time: () -> Double,
         output: MutableList<DrawableObject>,
     ) {
+        val t = time()
+
         if (preparedBeatmap !== beatmap) prepare(beatmap)
 
         output.clear()
@@ -182,7 +184,7 @@ class RenderState {
         return min(fadeIn, fadeOut)
     }
 
-    private fun updateApproachCircle(drawable: DrawableObject, timing: ApproachCircleTiming, t: Double, ) {
+    private fun updateApproachCircle(drawable: DrawableObject, timing: ApproachCircleTiming, t: Double) {
         val progress = ((t - timing.fadeStart) / (timing.end - timing.fadeStart)).coerceIn(0.0, 1.0)
         val alphaProgress = if (timing.fadeInEnd <= timing.fadeStart) {
             1.0

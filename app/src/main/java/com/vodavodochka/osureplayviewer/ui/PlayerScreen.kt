@@ -94,7 +94,7 @@ fun PlayerScreen() {
     val reusableFrame = remember { ArrayList<DrawableObject>() }
 
     // time control
-    var currentTime by remember { mutableDoubleStateOf(0.0) }
+    val currentTime = remember { mutableDoubleStateOf(0.0) }
     val maxTime = playableBeatmap.objects.maxOfOrNull { it.endTime } ?: 100000.0
 
     // playback clock state
@@ -109,8 +109,8 @@ fun PlayerScreen() {
             val frameNanos = withFrameNanos { it }
             val deltaMs = (frameNanos - lastFrameNanos) / 1_000_000.0 * playbackSpeed
             lastFrameNanos = frameNanos
-            currentTime = (currentTime + deltaMs).coerceIn(0.0, maxTime)
-            if (currentTime >= maxTime) {
+            currentTime.doubleValue = (currentTime.doubleValue + deltaMs).coerceIn(0.0, maxTime)
+            if (currentTime.doubleValue >= maxTime) {
                 isPlaying = false
                 break
             }
@@ -129,7 +129,7 @@ fun PlayerScreen() {
     val sliderState = remember { SliderState(value = 0f) }
     LaunchedEffect(currentTime, maxTime) {
         if (!sliderState.isDragging) {
-            sliderState.value = (currentTime / maxTime).coerceIn(0.0, 1.0).toFloat()
+            sliderState.value = (currentTime.doubleValue / maxTime).coerceIn(0.0, 1.0).toFloat()
         }
     }
 
@@ -164,10 +164,10 @@ fun PlayerScreen() {
 
                 //read time in draw phase and update render state into reusable list
                 val t = currentTime
-                renderState.renderStateAtInto(playableBeatmap, t, reusableFrame)
+                renderState.renderStateAtInto(playableBeatmap, { t.doubleValue }, reusableFrame)
 
                 // draw hit objects
-                drawObjects(reusableFrame, replayTimeline, playfield, textMeasurer, canvasWidth, canvasHeight, playableBeatmap.colors, t)
+                drawObjects(reusableFrame, replayTimeline, playfield, textMeasurer, canvasWidth, canvasHeight, playableBeatmap.colors) { t.doubleValue }
             }
         }
 
@@ -177,7 +177,7 @@ fun PlayerScreen() {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(onClick = {
-                if (!isPlaying && currentTime >= maxTime) currentTime = 0.0
+                if (!isPlaying && currentTime.doubleValue >= maxTime) currentTime.doubleValue = 0.0
                 isPlaying = !isPlaying
             }) {
                 Text(if (isPlaying) "Pause" else "Play")
@@ -195,7 +195,7 @@ fun PlayerScreen() {
                 Button(
                     onClick = {
                         selectedReplay = label to assetPath
-                        currentTime = 0.0
+                        currentTime.doubleValue = 0.0
                         isPlaying = false
                     }
                 ) {
@@ -206,26 +206,42 @@ fun PlayerScreen() {
 
         //time slider
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(
-                text = formatTime(currentTime),
-                fontSize = 16.sp,
-                color = Color.White
-            )
+            TimeText { currentTime.doubleValue }
             Slider(
                 state = sliderState,
-                onValueChange = { currentTime = it.toDouble() * maxTime },
+                onValueChange = { newValue ->
+                    sliderState.value = newValue
+                    currentTime.doubleValue = newValue.toDouble() * maxTime
+
+                },
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
         //current time display
-        Text(
-            text = "Time: ${formatTime(currentTime)} / ${formatTime(maxTime)}",
-            fontSize = 14.sp,
-            color = Color.White.copy(alpha = 0.7f),
-            modifier = Modifier.padding(16.dp)
-        )
+        PlaybackTimeText({ currentTime.doubleValue }, maxTime)
+
+
     }
+}
+
+@Composable
+private fun TimeText(currentTime: () -> Double) {
+    Text(
+        text = formatTime(currentTime()) ,
+        fontSize = 16.sp,
+        color = Color.White
+    )
+}
+
+@Composable
+private fun PlaybackTimeText(currentTime: () -> Double, maxTime: Double) {
+    Text(
+        text = "Time: ${formatTime(currentTime())} / ${formatTime(maxTime)}",
+        fontSize = 14.sp,
+        color = Color.White.copy(alpha = 0.7f),
+        modifier = Modifier.padding(16.dp)
+    )
 }
 
 private fun DrawScope.drawObjects(
@@ -236,9 +252,10 @@ private fun DrawScope.drawObjects(
     canvasWidth: Double,
     canvasHeight: Double,
     colors: List<RgbColor>,
-    t: Double
+    time: () -> Double
 ) {
     val circleRadiusPx = playfield.circleRadiusPx
+    val t = time()
 
     for (obj in frame) {
         val screenPos = playfield.objectToScreen(obj.position.x, obj.position.y, obj.hitObject.stackHeight)

@@ -147,7 +147,7 @@ fun DrawScope.drawSlider(
 }
 
 //@Preview
-@Composable
+//@Composable
 private fun SliderPreview() {
     val playfield = Playfield(screenWidth = 800f, screenHeight = 600f, circleSize = 4f)
     val points = listOf(Vec2(100.0, 100.0), Vec2(300.0, 200.0), Vec2(400.0, 100.0))

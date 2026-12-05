@@ -79,7 +79,7 @@ fun DrawScope.drawHitCircle(
 }
 
 //@Preview
-@Composable
+//@Composable
 private fun HitCirclePreview(){
     val playfield = Playfield(screenWidth = 800f, screenHeight = 600f, circleSize = 4f)
     val hitCircle = HitCircle(

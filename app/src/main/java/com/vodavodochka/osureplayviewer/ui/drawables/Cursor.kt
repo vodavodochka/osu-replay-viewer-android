@@ -46,7 +46,7 @@ fun DrawScope.drawCursor(
     radius: Double
 ) {
     val screenPos = playfield.cursorToScreen(cursor.position.x, cursor.position.y)
-    val cursorRadius = radius * 0.6
+    val cursorRadius = radius * 0.3
     val center = Offset(screenPos.x.toFloat(), screenPos.y.toFloat())
 
     drawCircle(

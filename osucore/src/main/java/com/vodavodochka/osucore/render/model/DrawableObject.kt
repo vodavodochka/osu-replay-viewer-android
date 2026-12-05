@@ -63,15 +63,15 @@ class DrawableSlider(
         val offsetX = (playfield.offsetX - stackOffset).toFloat()
         val offsetY = (playfield.offsetY - stackOffset).toFloat()
 
-        val matrix = AndroidMatrix().apply {
-            if (playfield.flipY) {
-                setScale(scaleF, -scaleF)
-                postTranslate(offsetX, (offsetY + Playfield.HEIGHT * scaleF).toFloat())
-            } else {
-                setScale(scaleF, scaleF)
-                postTranslate(offsetX, offsetY)
-            }
+        val matrix = AndroidMatrix()
+        if (playfield.flipY) {
+            matrix.setScale(scaleF, -scaleF)
+            matrix.postTranslate(offsetX, (offsetY + Playfield.HEIGHT * scaleF).toFloat())
+        } else {
+            matrix.setScale(scaleF, scaleF)
+            matrix.postTranslate(offsetX, offsetY)
         }
+
         cachedScreenPath.transform(matrix)
         isPathVisible = true
     }
