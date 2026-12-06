@@ -15,6 +15,7 @@
             android:name="com.vodavodochka.osureplayviewer.MainActivity"
             android:exported="true"
             android:theme="@style/Theme.OsuReplayViewer"
+            android:screenOrientation="landscape"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

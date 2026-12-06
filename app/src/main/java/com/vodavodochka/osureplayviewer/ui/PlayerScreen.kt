@@ -1,5 +1,6 @@
 package com.vodavodochka.osureplayviewer.ui
 
+import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +22,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableDoubleState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,42 +70,85 @@ import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
+// Data class for replay options
+data class ReplayOption(
+    val label: String,
+    val oszAssetPath: String,
+    val replayAssetPath: String,
+    val useHardRockMods: Boolean
+)
+
 
 @Preview
 @Composable
 fun PlayerScreen() {
     val context = LocalContext.current
 
-    // load example beatmap + replay from testFiles assets
-    var selectedReplay by remember { mutableStateOf(TestFiles.availableReplays().first()) }
-    var loadedReplay by remember { mutableStateOf<TestFiles.LoadedReplay?>(null) }
+    // Selection state for beatmap+replay combinations
+    val replayOptions = remember {
+        listOf(
+            ReplayOption("Beatmap from .osz + Replay", "beatmap.osz", "my_replay2.osr", false),
+            ReplayOption("Beatmap from .osz + Replay (HR)", "beatmap.osz", "my_replay2HR.osr", true),
+//            ReplayOption("Legacy: my_replay2.osr", "", "my_replay2.osr", false),
+//            ReplayOption("Legacy: my_replay2HR.osr (HardRock)", "", "my_replay2HR.osr", true),
+        )
+    }
 
-    // Reset loadedReplay and currentTime immediately when selectedReplay changes
+    var selectedIndex by remember { mutableIntStateOf(0) }
+    var loadedReplay by remember { mutableStateOf<TestFiles.LoadedReplay?>(null) }
+    var loadingError by remember { mutableStateOf<String?>(null) }
+
     val currentTime = remember { mutableDoubleStateOf(0.0) }
-    LaunchedEffect(selectedReplay) {
-        loadedReplay = null  // Show loading state immediately
+
+    // Reset loadedReplay and currentTime immediately when selection changes
+    LaunchedEffect(selectedIndex) {
+        loadedReplay = null
+        loadingError = null
         currentTime.doubleValue = 0.0
+
+        val option = replayOptions[selectedIndex]
+
         loadedReplay = withContext(Dispatchers.IO) {
-            TestFiles.loadReplay(context, selectedReplay.second, selectedReplay.first.contains("HR"))
+            try {
+                if (option.oszAssetPath.isNotBlank()) {
+                    // NEW: Load from .osz archive
+                    TestFiles.loadFromOszAndReplay(context, option.oszAssetPath, option.replayAssetPath, option.useHardRockMods)
+                } else {
+                    // LEGACY: Load from separate .osu/.osr assets
+                    TestFiles.loadReplay(context, option.replayAssetPath, option.useHardRockMods)
+                }
+            } catch (e: Exception) {
+                loadingError = e.message ?: "Failed to load: ${e.javaClass.simpleName}"
+                null
+            }
         }
     }
 
-    val loaded = loadedReplay
-    if (loaded == null) {
+    // Show loading state
+    if (loadedReplay == null) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
-            Text("Loading...", color = Color.White)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Loading...", color = Color.White, fontSize = 24.sp)
+                loadingError?.let {
+                    Text("Error: $it", color = Color.Red, fontSize = 16.sp)
+                }
+            }
         }
         return
     }
 
+    val loaded = loadedReplay!!
     val playableBeatmap = loaded.playableBeatmap
     val replayTimeline = loaded.replayTimeline
     val difficulty = playableBeatmap.difficulty
+
+    // Audio file from extracted .osz (or null for legacy)
+    val audioFile = loaded.audioFile
 
     // render state for drawing
     val renderState = remember { RenderState() }
@@ -109,22 +157,38 @@ fun PlayerScreen() {
     val maxTime = playableBeatmap.objects.maxOfOrNull { it.endTime } ?: 100000.0
 
     // playback clock state
-    var isPlaying by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableFloatStateOf(1f) }
 
-    // playback clock: advance currentTime in real time while playing
-    LaunchedEffect(isPlaying, playbackSpeed, maxTime) {
-        if (!isPlaying) return@LaunchedEffect
+    // Audio player controller - single source of truth for play state
+    val audioController = rememberAudioPlayer(audioFile, playbackSpeed)
+
+    // Read the frame clock in composition: Canvas lambdas do not subscribe to
+    // state reads, so updating only currentTime would leave the canvas stale.
+    val frameTime = currentTime.doubleValue
+
+    // Update once per display frame using deltaMs.
+    // Audio is synchronized on play/pause/seek events
+    LaunchedEffect(audioController.isPlaying, playbackSpeed, maxTime) {
+        if (!audioController.isPlaying) return@LaunchedEffect
+
         var lastFrameNanos = withFrameNanos { it }
-        while (isPlaying) {
+        while (audioController.isPlaying) {
             val frameNanos = withFrameNanos { it }
             val deltaMs = (frameNanos - lastFrameNanos) / 1_000_000.0 * playbackSpeed
             lastFrameNanos = frameNanos
+
             currentTime.doubleValue = (currentTime.doubleValue + deltaMs).coerceIn(0.0, maxTime)
+
             if (currentTime.doubleValue >= maxTime) {
-                isPlaying = false
-                break
+                audioController.pause()
             }
+        }
+    }
+
+    // Cleanup extracted .osz temp files when replay changes or screen disposes
+    DisposableEffect(loadedReplay) {
+        onDispose {
+            loaded.extractedOsz?.cleanup()
         }
     }
 
@@ -167,8 +231,7 @@ fun PlayerScreen() {
                     style = Stroke(width = 2f)
                 )
 
-                // read time in draw phase and update render state into reusable list
-                val t = currentTime.doubleValue
+                val t = frameTime
                 renderState.renderStateAtInto(playableBeatmap, t, reusableFrame)
 
                 // draw hit objects
@@ -176,22 +239,40 @@ fun PlayerScreen() {
             }
         }
 
-        // Controls panel on the right
+        // Controls panel
         ControlsPanel(
-            isPlaying = isPlaying,
+            isPlaying = audioController.isPlaying,
             onPlayPauseClick = {
-                if (!isPlaying && currentTime.doubleValue >= maxTime) currentTime.doubleValue = 0.0
-                isPlaying = !isPlaying
+                if (!audioController.isPlaying && currentTime.doubleValue >= maxTime) {
+                    currentTime.doubleValue = 0.0
+                    audioController.seekTo(0)
+                } else if (!audioController.isPlaying) {
+                    audioController.seekTo(currentTime.doubleValue.toLong())
+                }
+                audioController.togglePlayPause()
             },
             playbackSpeed = playbackSpeed,
-            onSpeedClick = { playbackSpeed = if (playbackSpeed >= 2f) 0.25f else playbackSpeed * 2f },
-            selectedReplay = selectedReplay,
-            onReplaySelected = { label, assetPath ->
-                selectedReplay = label to assetPath
-                isPlaying = false
+            onSpeedClick = {
+                playbackSpeed = if (playbackSpeed >= 2f) 0.25f else playbackSpeed * 2f
+                audioController.updatePlaybackSpeed(playbackSpeed)
             },
+            selectedReplayLabel = replayOptions[selectedIndex].label,
+            onReplaySelected = { newIndex ->
+                selectedIndex = newIndex
+                audioController.pause()
+                currentTime.doubleValue = 0.0
+                audioController.seekTo(0)
+            },
+            onSeek = { newTime ->
+                currentTime.doubleValue = newTime
+                audioController.seekTo(newTime.toLong())
+            },
+            replayOptions = replayOptions.map { it.label },
             currentTimeState = currentTime,
-            maxTime = maxTime
+            maxTime = maxTime,
+            audioController = audioController,
+            showAudio = audioFile != null,
+            loadedBeatmapTitle = loaded.beatmap.metadata["Title"] ?: "Unknown"
         )
     }
 }
@@ -204,10 +285,15 @@ private fun ControlsPanel(
     onPlayPauseClick: () -> Unit,
     playbackSpeed: Float,
     onSpeedClick: () -> Unit,
-    selectedReplay: Pair<String, String>,
-    onReplaySelected: (String, String) -> Unit,
-    currentTimeState: androidx.compose.runtime.MutableDoubleState,
-    maxTime: Double
+    selectedReplayLabel: String,
+    onReplaySelected: (Int) -> Unit,
+    onSeek: (Double) -> Unit,
+    replayOptions: List<String>,
+    currentTimeState: MutableDoubleState,
+    maxTime: Double,
+    audioController: AudioPlayerController,
+    showAudio: Boolean,
+    loadedBeatmapTitle: String
 ) {
     Surface(
         modifier = Modifier
@@ -221,6 +307,15 @@ private fun ControlsPanel(
             modifier = Modifier.fillMaxSize().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Current beatmap title
+            Text(
+                text = loadedBeatmapTitle,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+
             // Playback controls
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onPlayPauseClick, modifier = Modifier.weight(1f)) {
@@ -231,14 +326,43 @@ private fun ControlsPanel(
                 }
             }
 
-            // Replay picker
+            // Audio status
+            if (showAudio) {
+                if (audioController.currentState.isPrepared) {
+                    Text(
+                        text = "Audio: ${formatTime(audioController.currentState.currentPosition.toDouble())} / ${formatTime(audioController.currentState.duration.toDouble())}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    )
+                } else if (audioController.currentState.error != null) {
+                    Text(
+                        text = "Audio Error: ${audioController.currentState.error}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    Text(
+                        text = "Audio: Loading...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    )
+                }
+            } else {
+                Text(
+                    text = "Audio: Not available (legacy mode)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                )
+            }
+
+            // Beatmap/Replay picker
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Replays", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text("Beatmap + Replay", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TestFiles.availableReplays().forEach { [label, assetPath] ->
-                        val isSelected = selectedReplay.first == label
+                    replayOptions.forEachIndexed { index, label ->
+                        val isSelected = selectedReplayLabel == label
                         Card(
-                            onClick = { onReplaySelected(label, assetPath) },
+                            onClick = { onReplaySelected(index) },
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = if (isSelected)
@@ -271,7 +395,7 @@ private fun ControlsPanel(
                 PlaybackSlider(
                     currentTime = currentTimeState.doubleValue,
                     maxTime = maxTime,
-                    onSeek = { newTime -> currentTimeState.doubleValue = newTime }
+                    onSeek = onSeek
                 )
                 Text(
                     text = "Time: ${formatTime(currentTimeState.doubleValue)} / ${formatTime(maxTime)}",
