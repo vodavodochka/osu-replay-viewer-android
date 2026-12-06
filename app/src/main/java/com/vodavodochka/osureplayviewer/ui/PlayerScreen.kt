@@ -162,10 +162,6 @@ fun PlayerScreen() {
     // Audio player controller - single source of truth for play state
     val audioController = rememberAudioPlayer(audioFile, playbackSpeed)
 
-    // Read the frame clock in composition: Canvas lambdas do not subscribe to
-    // state reads, so updating only currentTime would leave the canvas stale.
-    val frameTime = currentTime.doubleValue
-
     // Update once per display frame using deltaMs.
     // Audio is synchronized on play/pause/seek events
     LaunchedEffect(audioController.isPlaying, playbackSpeed, maxTime) {
@@ -231,7 +227,7 @@ fun PlayerScreen() {
                     style = Stroke(width = 2f)
                 )
 
-                val t = frameTime
+                val t = currentTime.doubleValue
                 renderState.renderStateAtInto(playableBeatmap, t, reusableFrame)
 
                 // draw hit objects
