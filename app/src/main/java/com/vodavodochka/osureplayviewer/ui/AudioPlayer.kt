@@ -1,6 +1,7 @@
 package com.vodavodochka.osureplayviewer.ui
 
 import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -11,9 +12,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.io.File
@@ -32,23 +37,53 @@ data class AudioPlayerState(
 /**
  * Composable that manages ExoPlayer lifecycle for audio playback
  * @param audioFile The audio file to play
+ * @param controller Controller that owns playback operations
  * @param onStateChange Callback when player state changes
  */
+@OptIn(UnstableApi::class)
 @Composable
 fun AudioPlayer(
     audioFile: File?,
+    controller: AudioPlayerController,
     onStateChange: (AudioPlayerState) -> Unit = {},
     playbackSpeed: Float = 1f,
-    seekPosition: Long? = null,
     isPlaying: Boolean = false
 ) {
     val context = LocalContext.current
 
-    // Create ExoPlayer instance
+    val loadControl = remember {
+        DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                250,
+                1000,
+                50,
+                100
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+    }
+
+    val audioAttributes = remember {
+        AudioAttributes.Builder()
+            .setUsage(C.USAGE_GAME)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+    }
+
     val player = remember {
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(context))
+            .setLoadControl(loadControl)
+            .setAudioAttributes(audioAttributes, true)
             .build()
+    }
+
+    // Bind controller reference
+    DisposableEffect(player, controller) {
+        controller.playerRef = player
+        onDispose {
+            controller.playerRef = null
+        }
     }
 
     // Prepare media source when audio file changes
@@ -74,28 +109,22 @@ fun AudioPlayer(
         }
     }
 
-    // Handle playback state changes
-    LaunchedEffect(isPlaying, playbackSpeed, seekPosition) {
+    // Handle playback state and speed changes (Order: Speed first, Playback start last)
+    LaunchedEffect(isPlaying, playbackSpeed) {
         if (audioFile == null) return@LaunchedEffect
 
-        player.playWhenReady = isPlaying
         player.playbackParameters = player.playbackParameters.withSpeed(playbackSpeed)
-
-        // Handle seeking
-        seekPosition?.let { position ->
-            player.seekTo(position)
-        }
+        player.playWhenReady = isPlaying
     }
 
     // Create listener once
     val listener = remember {
         object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                // Player is playing if playWhenReady is true and not in ENDED/IDLE state
-                val isPlayingNow = player.playWhenReady && playbackState != Player.STATE_ENDED && playbackState != Player.STATE_IDLE
+                val isPrepared = playbackState == Player.STATE_READY
+                val isPlayingNow = player.playWhenReady && isPrepared
                 val duration = player.duration
                 val currentPosition = player.currentPosition
-                val isPrepared = playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING
 
                 onStateChange(AudioPlayerState(
                     isPlaying = isPlayingNow,
@@ -122,27 +151,27 @@ fun AudioPlayer(
         player.addListener(listener)
 
         // Initial state
+        val isReady = player.playbackState == Player.STATE_READY
         onStateChange(AudioPlayerState(
-            isPlaying = player.playWhenReady,
+            isPlaying = player.playWhenReady && isReady,
             currentPosition = player.currentPosition,
             duration = player.duration,
-            isPrepared = player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING
+            isPrepared = isReady
         ))
     }
 
     // ExoPlayer does not emit callbacks as its position advances. Publish a
-    // snapshot only once per display frame instead of using a free-running timer.
+    // snapshot once per display frame while playing.
     LaunchedEffect(player, audioFile, isPlaying) {
         if (audioFile == null) return@LaunchedEffect
 
         do {
             withFrameNanos { }
             onStateChange(AudioPlayerState(
-                isPlaying = player.isPlaying,
+                isPlaying = player.isPlaying && player.playbackState == Player.STATE_READY,
                 currentPosition = player.currentPosition,
                 duration = player.duration.coerceAtLeast(0L),
-                isPrepared = player.playbackState == Player.STATE_READY ||
-                    player.playbackState == Player.STATE_BUFFERING
+                isPrepared = player.playbackState == Player.STATE_READY
             ))
         } while (isPlaying)
     }
@@ -173,7 +202,23 @@ class AudioPlayerController {
     var playbackSpeed by mutableFloatStateOf(1f)
         private set
 
-    var pendingSeekPosition by mutableStateOf<Long?>(null)
+    internal var playerRef: ExoPlayer? = null
+        set(value) {
+            field = value
+            if (value != null) {
+                value.playbackParameters = value.playbackParameters.withSpeed(playbackSpeed)
+                value.playWhenReady = isPlaying
+            }
+        }
+
+    val realTimePosition: Long
+        get() = playerRef?.currentPosition ?: 0L
+
+    val isAudioPlaying: Boolean
+        get() = playerRef?.isPlaying == true
+
+    val isAudioReady: Boolean
+        get() = playerRef?.playbackState == Player.STATE_READY
 
     private val stateListeners = mutableListOf<(AudioPlayerState) -> Unit>()
 
@@ -197,22 +242,27 @@ class AudioPlayerController {
 
     fun play() {
         isPlaying = true
+        playerRef?.playWhenReady = true
     }
 
     fun pause() {
         isPlaying = false
+        playerRef?.playWhenReady = false
     }
 
     fun togglePlayPause() {
-        isPlaying = !isPlaying
+        if (isPlaying) pause() else play()
     }
 
     fun seekTo(position: Long) {
-        pendingSeekPosition = position
+        playerRef?.seekTo(position)
     }
 
     fun updatePlaybackSpeed(speed: Float) {
         playbackSpeed = speed
+        playerRef?.let { player ->
+            player.playbackParameters = player.playbackParameters.withSpeed(speed)
+        }
     }
 }
 
@@ -228,11 +278,11 @@ fun rememberAudioPlayer(
 
     AudioPlayer(
         audioFile = audioFile,
+        controller = controller,
         onStateChange = { state ->
             controller.updateState(state)
         },
         playbackSpeed = controller.playbackSpeed,
-        seekPosition = controller.pendingSeekPosition?.also { controller.pendingSeekPosition = null },
         isPlaying = controller.isPlaying
     )
 

@@ -12,7 +12,7 @@ import java.nio.file.Files
 data class ExtractedOsz(
     val tempDir: Path,
     val beatmaps: List<OszBeatmapEntry>,
-    val allFiles: List<File>
+
 ) {
 
     /**
@@ -29,9 +29,11 @@ data class ExtractedOsz(
      */
     fun cleanup() {
         try {
-            Files.walk(tempDir)
-                .sorted { a, b -> b.compareTo(a) }
-                .forEach { it.toFile().delete() }
+            Files.walk(tempDir).use { it->
+                it
+                    .sorted { a, b -> b.compareTo(a) }
+                    .forEach { it.toFile().delete() }
+            }
         } catch (e: IOException) {
             // Ignore cleanup errors
         }

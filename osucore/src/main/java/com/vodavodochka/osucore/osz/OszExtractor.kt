@@ -45,6 +45,7 @@ class OszExtractor(private val parser: OsuBeatmapParser = OsuBeatmapParser()) {
         }
 
         val tempDir = Files.createTempDirectory("osz_extract_${oszFile.nameWithoutExtension}_")
+        val canonicalTempDir = tempDir.toFile().canonicalPath + File.separator
 
         var zipFile: ZipFile? = null
 
@@ -58,9 +59,15 @@ class OszExtractor(private val parser: OsuBeatmapParser = OsuBeatmapParser()) {
             while (entries.hasMoreElements()) {
                 val entry = entries.nextElement()
                 val targetFile = File(tempDir.toFile(), entry.name)
+                val canonicalTargetFile = targetFile.canonicalPath
+
+                if (!canonicalTargetFile.startsWith(canonicalTempDir)) {
+                    throw SecurityException("Zip Slip vulnerability detected: ${entry.name}")
+                }
 
                 if (entry.isDirectory) {
                     targetFile.mkdirs()
+                    continue
                 }
 
                 targetFile.parentFile?.mkdirs()
@@ -85,7 +92,15 @@ class OszExtractor(private val parser: OsuBeatmapParser = OsuBeatmapParser()) {
 
             for (osuEntry in osuEntries) {
                 val osuFile = File(tempDir.toFile(), osuEntry.name)
-                val beatmap = parseOsuFile(osuFile)
+                val beatmap: Beatmap
+
+                try {
+                    beatmap = parseOsuFile(osuFile)
+                } catch (e: Exception) {
+                    continue // skip corrupted beatmap
+                }
+
+
                 val md5Hash = calculateMD5(osuFile)
 
                 val audioFile = findFile(tempDir, beatmap.audio)
@@ -111,7 +126,7 @@ class OszExtractor(private val parser: OsuBeatmapParser = OsuBeatmapParser()) {
             return ExtractedOsz(
                 tempDir = tempDir,
                 beatmaps = beatmapEntries,
-                allFiles = allExtractedFiles
+//                allFiles = allExtractedFiles
             )
         } finally {
             zipFile?.close()
