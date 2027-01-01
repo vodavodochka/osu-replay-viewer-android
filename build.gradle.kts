@@ -5,3 +5,8 @@ plugins {
     alias(libs.plugins.hilt.android) apply false
     alias(libs.plugins.ksp) apply false
 }
+subprojects {
+    configurations.configureEach {
+        resolutionStrategy.force(libs.kotlin.metadata.jvm)
+    }
+}

@@ -153,23 +153,23 @@ fun PlayerScreen(
     val audioController = rememberAudioPlayer(audioFile, playbackSpeed)
 
     // Log audio/video sync comparison whenever audio position steps
-//    LaunchedEffect(audioController) {
-//        var lastAudioPos = -1L
-//        val listener: (AudioPlayerState) -> Unit = { state ->
-//            if (state.isPlaying && state.currentPosition != lastAudioPos) {
-//                lastAudioPos = state.currentPosition
-//                val videoTime = currentTime.doubleValue
-//                val diff = videoTime - state.currentPosition.toDouble()
-//                android.util.Log.d("AV_SYNC", "Audio step -> audio: ${state.currentPosition}ms | video: ${videoTime.toLong()}ms | diff (video - audio): ${diff}ms")
-//            }
-//        }
-//        audioController.addStateListener(listener)
-//        try {
-//            kotlinx.coroutines.awaitCancellation()
-//        } finally {
-//            audioController.removeStateListener(listener)
-//        }
-//    }
+    LaunchedEffect(audioController) {
+        var lastAudioPos = -1L
+        val listener: (AudioPlayerState) -> Unit = { state ->
+            if (state.isPlaying && state.currentPosition != lastAudioPos) {
+                lastAudioPos = state.currentPosition
+                val videoTime = currentTime.doubleValue
+                val diff = videoTime - state.currentPosition.toDouble()
+                android.util.Log.d("AV_SYNC", "Audio step -> audio: ${state.currentPosition}ms | video: ${videoTime.toLong()}ms | diff (video - audio): ${diff}ms")
+            }
+        }
+        audioController.addStateListener(listener)
+        try {
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            audioController.removeStateListener(listener)
+        }
+    }
 
     // Update once per display frame using deltaMs. Visual clock is master.
     LaunchedEffect(audioController.isPlaying, playbackSpeed, maxTime) {
@@ -198,13 +198,6 @@ fun PlayerScreen(
             if (currentTime.doubleValue >= maxTime) {
                 audioController.pause()
             }
-        }
-    }
-
-    // Cleanup extracted .osz temp files when replay changes or screen disposes
-    DisposableEffect(loadedReplay) {
-        onDispose {
-            loaded.extractedOsz?.cleanup()
         }
     }
 

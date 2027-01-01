@@ -1,6 +1,7 @@
 package com.vodavodochka.osureplayviewer.network.hinamizawa
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.ResponseBody
 import retrofit2.http.GET
@@ -20,7 +21,15 @@ interface OsuDirectApiService {
 suspend fun ResponseBody.saveToFile(destinationFile: File): File = withContext(Dispatchers.IO) {
     byteStream().use { inputStream ->
         destinationFile.outputStream().use { outputStream ->
-            inputStream.copyTo(outputStream)
+            val buffer = ByteArray(8 * 1024)
+            var bytesRead: Int
+
+            while(inputStream.read(buffer).also { bytesRead = it } != -1) {
+                ensureActive()
+                outputStream.write(buffer, 0, bytesRead)
+            }
+
+            outputStream.flush()
         }
     }
     destinationFile

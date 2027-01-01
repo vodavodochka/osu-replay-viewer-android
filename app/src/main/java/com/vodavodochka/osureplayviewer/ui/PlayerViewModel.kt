@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vodavodochka.osureplayviewer.data.repository.BeatmapRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +30,8 @@ class PlayerViewModel @Inject constructor(
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     fun loadCustomReplay(uri: Uri) {
+        val oldReplay = _uiState.value.loadedReplay
+
         _uiState.update {
             it.copy(
                 customOsrUri = uri,
@@ -38,7 +41,8 @@ class PlayerViewModel @Inject constructor(
                 loadedReplay = null
             )
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
+            oldReplay?.extractedOsz?.cleanup()
             try {
                 val loaded = beatmapRepository.loadReplayFromUri(
                     uri = uri,
@@ -46,6 +50,7 @@ class PlayerViewModel @Inject constructor(
                         _uiState.update { state -> state.copy(loadingStatus = status) }
                     }
                 )
+
                 _uiState.update {
                     it.copy(
                         loadedReplay = loaded,
@@ -65,5 +70,10 @@ class PlayerViewModel @Inject constructor(
 
     fun clearError() {
         _uiState.update { it.copy(loadingError = null, isLoading = false) }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        _uiState.value.loadedReplay?.extractedOsz?.cleanup()
     }
 }

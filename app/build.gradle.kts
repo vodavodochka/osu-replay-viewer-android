@@ -33,13 +33,6 @@ android {
         compose = true
     }
 
-    // Bundle the example .osu/.osr test files as assets (they are gitignored in source dirs)
-    sourceSets {
-        getByName("main") {
-            assets.srcDir("src/main/java/com/vodavodochka/osureplayviewer/testFiles")
-        }
-    }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11

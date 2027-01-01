@@ -23,6 +23,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -62,40 +63,36 @@ class BeatmapRepository @Inject constructor(
         onStatusUpdate("Calculated beatmap hash: ${hash.take(8)}...")
 
         val cachedEntity = beatmapDao.getByHash(hash)
+        val cachedFile = cachedEntity?.localPath?.let { File(it) }
 
-        onStatusUpdate("Searching beatmap info on Hinamizava API...")
-        val beatmapInfo = try {
-            hinamizawaApiService.searchBeatmapByHash(hash)
-        } catch (e: Exception) {
-            null
-        }
+        var targetVersion: String? = cachedEntity?.version
 
-        val setId = cachedEntity?.beatmapsetId ?: beatmapInfo?.beatmapsetId ?: beatmapInfo?.beatmapset?.id
-        ?: throw IllegalArgumentException("Beatmap ID not found for beatmap hash: $hash on mirror API")
-
-        val oszFile: File = if (cachedEntity != null) {
-            val file = File(cachedEntity.localPath)
-            if (file.exists() && file.length() > 0) {
-                onStatusUpdate("Found beatmap in Room database cache!")
-                file
-            }
-            else {
-                fetchAndCacheBeatmap(hash, setId, beatmapInfo, onStatusUpdate)
-            }
+        val oszFile: File = if (cachedFile != null && cachedFile.exists() && cachedFile.length() > 0) {
+            onStatusUpdate("Found beatmap in Room database cache!")
+            cachedFile
         } else {
+            onStatusUpdate("Searching beatmap info on Hinamizava API...")
+            val beatmapInfo = getBeatmapInfo(hash)
+            val setId = cachedEntity?.beatmapsetId
+                ?: beatmapInfo?.beatmapsetId
+                ?: beatmapInfo?.beatmapset?.id
+                ?: throw IllegalArgumentException("Beatmap ID not found for beatmap hash: $hash on mirror API")
+
+            if (targetVersion == null) {
+                targetVersion = beatmapInfo?.version
+            }
+
             fetchAndCacheBeatmap(hash, setId, beatmapInfo, onStatusUpdate)
         }
 
         onStatusUpdate("Extracting .osz archive")
         val extracted = OszExtractor().extract(oszFile)
-        val targetVersion = beatmapInfo?.version ?: cachedEntity?.version
 
         val matchedEntry = extracted.findByHash(hash) ?: targetVersion?.let { v ->
             extracted.beatmaps.firstOrNull { entry ->
                 entry.beatmap.metadata["Version"]?.equals(v, ignoreCase = true) == true
             }
         }
-        ?: extracted.beatmaps.firstOrNull()
         ?: throw IllegalStateException("Beatmap matching hash $hash or version '$targetVersion' not found in .osz archive")
 
         onStatusUpdate("Processing beatmap difficulty and hit objects...")
@@ -126,14 +123,27 @@ class BeatmapRepository @Inject constructor(
         onStatusUpdate: (String) -> Unit,
     ): File {
         val setCacheFile = File(context.cacheDir, "beatmap_set_$setId.osz")
+        val tmpFile = File(context.cacheDir, "beatmap_set_$setId.osz.tmp")
+
         if (!setCacheFile.exists() || setCacheFile.length() == 0L) {
             onStatusUpdate("Downloading .osz archive for set $setId from osu.direct")
-            val responseBody = try {
-                osuDirectApiService.downloadBeatmap(setId.toString())
+            try {
+                val responseBody = osuDirectApiService.downloadBeatmap(setId.toString())
+                responseBody.saveToFile(tmpFile)
+                if (setCacheFile.exists()) setCacheFile.delete()
+                if (!tmpFile.renameTo(setCacheFile)) {
+                    throw IOException("Failed to save file")
+                }
+
+                onStatusUpdate("Success")
+            } catch (e: IOException) {
+                tmpFile.delete()
+                throw IllegalArgumentException("Something happened with your connection: ${e.message}, please try again")
             } catch (e: Exception) {
-                throw IllegalArgumentException("Failed to download .osz archive from osu.direct for set $setId: ${e.message}", e)
+                tmpFile.delete()
+                throw IllegalArgumentException("Failed to download .osz archive from osu.direct for set $setId: ${e.message}")
             }
-            responseBody.saveToFile(setCacheFile)
+
         } else {
             onStatusUpdate("Found cached .osz archive")
         }
@@ -150,5 +160,13 @@ class BeatmapRepository @Inject constructor(
         beatmapDao.insert(entity)
 
         return setCacheFile
+    }
+
+    suspend fun getBeatmapInfo(hash: String): ReversedBeatmap? {
+        return try {
+            hinamizawaApiService.searchBeatmapByHash(hash)
+        } catch (e: Exception) {
+            null
+        }
     }
 }

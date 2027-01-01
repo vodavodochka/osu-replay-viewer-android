@@ -28,15 +28,7 @@ data class ExtractedOsz(
      * Call this when you're done with the extracted files.
      */
     fun cleanup() {
-        try {
-            Files.walk(tempDir).use { it->
-                it
-                    .sorted { a, b -> b.compareTo(a) }
-                    .forEach { it.toFile().delete() }
-            }
-        } catch (e: IOException) {
-            // Ignore cleanup errors
-        }
+        tempDir.toFile().deleteRecursively()
     }
 
 }

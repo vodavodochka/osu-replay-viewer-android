@@ -54,10 +54,10 @@ fun AudioPlayer(
     val loadControl = remember {
         DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                250,
-                1000,
-                50,
-                100
+                15000, // 15 seconds
+                50000, // 50 seconds
+                1500,  // 1.5 seconds
+                3000   // 3 seconds
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
@@ -134,6 +134,18 @@ fun AudioPlayer(
                 ))
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                controller.isPlaying = playWhenReady
+                val isPrepared = player.playbackState == Player.STATE_READY
+                val isPlayingNow = playWhenReady && isPrepared
+                onStateChange(AudioPlayerState(
+                    isPlaying = isPlayingNow,
+                    currentPosition = player.currentPosition,
+                    duration = player.duration,
+                    isPrepared = isPrepared
+                ))
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 onStateChange(AudioPlayerState(
                     isPlaying = false,
@@ -197,7 +209,7 @@ fun AudioPlayer(
  */
 class AudioPlayerController {
     var isPlaying by mutableStateOf(false)
-        private set
+        internal set
 
     var playbackSpeed by mutableFloatStateOf(1f)
         private set
