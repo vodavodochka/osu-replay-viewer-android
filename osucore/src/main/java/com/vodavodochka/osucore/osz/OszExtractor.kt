@@ -47,90 +47,93 @@ class OszExtractor(private val parser: OsuBeatmapParser = OsuBeatmapParser()) {
         val tempDir = Files.createTempDirectory("osz_extract_${oszFile.nameWithoutExtension}_")
         val canonicalTempDir = tempDir.toFile().canonicalPath + File.separator
 
-        var zipFile: ZipFile? = null
+        val zipFile = ZipFile(oszFile)
 
         try {
-            zipFile = ZipFile(oszFile)
-            val entries = zipFile.entries()
+            zipFile.use { zipFile ->
+                val entries = zipFile.entries()
 
-            val osuEntries = mutableListOf<ZipEntry>()
-            val allExtractedFiles = mutableListOf<File>()
+                val osuEntries = mutableListOf<ZipEntry>()
+                val allExtractedFiles = mutableListOf<File>()
 
-            while (entries.hasMoreElements()) {
-                val entry = entries.nextElement()
-                val targetFile = File(tempDir.toFile(), entry.name)
-                val canonicalTargetFile = targetFile.canonicalPath
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    val targetFile = File(tempDir.toFile(), entry.name)
+                    val canonicalTargetFile = targetFile.canonicalPath
 
-                if (!canonicalTargetFile.startsWith(canonicalTempDir)) {
-                    throw SecurityException("Zip Slip vulnerability detected: ${entry.name}")
-                }
+                    if (!canonicalTargetFile.startsWith(canonicalTempDir)) {
+                        throw SecurityException("Zip Slip vulnerability detected: ${entry.name}")
+                    }
 
-                if (entry.isDirectory) {
-                    targetFile.mkdirs()
-                    continue
-                }
+                    if (entry.isDirectory) {
+                        targetFile.mkdirs()
+                        continue
+                    }
 
-                targetFile.parentFile?.mkdirs()
+                    targetFile.parentFile?.mkdirs()
 
-                zipFile.getInputStream(entry).use { inputStream ->
-                    FileOutputStream(targetFile).use { outputStream ->
-                        inputStream.copyTo(outputStream)
+                    zipFile.getInputStream(entry).use { inputStream ->
+                        FileOutputStream(targetFile).use { outputStream ->
+                            inputStream.copyTo(outputStream)
+                        }
+                    }
+                    allExtractedFiles.add(targetFile)
+
+                    if(entry.name.lowercase().endsWith(".osu")) {
+                        osuEntries.add(entry)
                     }
                 }
-                allExtractedFiles.add(targetFile)
 
-                if(entry.name.lowercase().endsWith(".osu")) {
-                    osuEntries.add(entry)
-                }
-            }
-
-            if (osuEntries.isEmpty()) {
-                throw IllegalArgumentException("No .osu file found in the .osz archive")
-            }
-
-            val beatmapEntries = mutableListOf<OszBeatmapEntry>()
-
-            for (osuEntry in osuEntries) {
-                val osuFile = File(tempDir.toFile(), osuEntry.name)
-                val beatmap: Beatmap
-
-                try {
-                    beatmap = parseOsuFile(osuFile)
-                } catch (e: Exception) {
-                    continue // skip corrupted beatmap
+                if (osuEntries.isEmpty()) {
+                    throw IllegalArgumentException("No .osu file found in the .osz archive")
                 }
 
+                val beatmapEntries = mutableListOf<OszBeatmapEntry>()
 
-                val md5Hash = calculateMD5(osuFile)
+                for (osuEntry in osuEntries) {
+                    val osuFile = File(tempDir.toFile(), osuEntry.name)
+                    val beatmap: Beatmap
 
-                val audioFile = findFile(tempDir, beatmap.audio)
+                    try {
+                        beatmap = parseOsuFile(osuFile)
+                    } catch (e: Exception) {
+                        continue // skip corrupted beatmap
+                    }
 
-                val videoFileName = beatmap.events.videoFilename
-                val videoFile = if (videoFileName.isNullOrEmpty()) null
-                else findFile(tempDir, videoFileName)
 
-                val backgroundFileName = beatmap.events.backgroundFilename
-                val backgroundFile = if (backgroundFileName.isNullOrEmpty()) null
-                else findFile(tempDir, backgroundFileName)
+                    val md5Hash = calculateMD5(osuFile)
 
-                beatmapEntries.add(OszBeatmapEntry(
-                    beatmap = beatmap,
-                    osuFile = osuFile,
-                    md5Hash = md5Hash,
-                    audioFile = audioFile,
-                    videoFile = videoFile,
-                    backgroundFile = backgroundFile
-                ))
+                    val audioFile = findFile(tempDir, beatmap.audio)
+
+                    val videoFileName = beatmap.events.videoFilename
+                    val videoFile = if (videoFileName.isNullOrEmpty()) null
+                    else findFile(tempDir, videoFileName)
+
+                    val backgroundFileName = beatmap.events.backgroundFilename
+                    val backgroundFile = if (backgroundFileName.isNullOrEmpty()) null
+                    else findFile(tempDir, backgroundFileName)
+
+                    beatmapEntries.add(OszBeatmapEntry(
+                        beatmap = beatmap,
+                        osuFile = osuFile,
+                        md5Hash = md5Hash,
+                        audioFile = audioFile,
+                        videoFile = videoFile,
+                        backgroundFile = backgroundFile
+                    ))
+                }
+
+                return ExtractedOsz(
+                    tempDir = tempDir,
+                    beatmaps = beatmapEntries,
+                    //                allFiles = allExtractedFiles
+                )
             }
-
-            return ExtractedOsz(
-                tempDir = tempDir,
-                beatmaps = beatmapEntries,
-//                allFiles = allExtractedFiles
-            )
-        } finally {
-            zipFile?.close()
+        } catch (e: Exception) {
+            tempDir.toFile().deleteRecursively()
+            throw e
         }
+
     }
 
     private fun parseOsuFile(osuFile: File): Beatmap {

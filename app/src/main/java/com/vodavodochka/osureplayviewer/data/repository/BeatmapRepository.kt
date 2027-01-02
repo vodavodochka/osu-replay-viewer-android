@@ -50,6 +50,12 @@ class BeatmapRepository @Inject constructor(
         val matchedBeatmapEntry: OszBeatmapEntry? = null,
     )
 
+    data class DownloadResult(
+        val file: File,
+        val setId: Long,
+        val beatmapInfo: ReversedBeatmap?
+    )
+
     suspend fun loadReplayFromUri(
         uri: Uri,
         onStatusUpdate: (String) -> Unit = {}
@@ -67,28 +73,53 @@ class BeatmapRepository @Inject constructor(
 
         val cachedEntity = beatmapDao.getByHash(hash)
         val cachedFile = cachedEntity?.localPath?.let { File(it) }
+        var freshDownloadResult: DownloadResult? = null
 
         val oszFile: File = if (cachedFile != null && cachedFile.exists() && cachedFile.length() > 0) {
             onStatusUpdate("Found beatmap in Room database cache!")
             cachedFile
         } else {
-            downloadFreshBeatmap(hash, cachedEntity, onStatusUpdate)
+            val result = downloadFreshBeatmap(hash, cachedEntity, onStatusUpdate)
+            freshDownloadResult = result
+            result.file
         }
+
+        val isFromCache = cachedFile === oszFile
 
         onStatusUpdate("Extracting .osz archive")
         val extracted = try {
             OszExtractor().extract(oszFile)
         } catch (e: ZipException) {
-            onStatusUpdate("Error occurred during unzipping archive: ${e.message}")
-            oszFile.delete()
+            if (isFromCache) {
+                onStatusUpdate("Error occurred during unzipping archive: ${e.message}")
+                if (!oszFile.delete() && oszFile.exists()) {
+                    throw IOException("Failed to delete corrupted archive")
+                }
 
-            val downloadedFile = downloadFreshBeatmap(hash, cachedEntity, onStatusUpdate)
-            OszExtractor().extract(downloadedFile)
+                val result = downloadFreshBeatmap(hash, cachedEntity, onStatusUpdate)
+                freshDownloadResult = result
+                OszExtractor().extract(result.file)
+            } else {
+                throw e
+            }
+
         }
 
         val matchedEntry = extracted.findByHash(hash) ?: run{
             extracted.cleanup()
             throw IllegalStateException("Beatmap matching hash $hash not found in .osz archive")
+        }
+
+        if (freshDownloadResult != null) {
+            val entity = CachedBeatmapEntity(
+                beatmapHash = hash,
+                beatmapsetId = freshDownloadResult.setId,
+                title = freshDownloadResult.beatmapInfo?.beatmapset?.title,
+                artist = freshDownloadResult.beatmapInfo?.beatmapset?.artist,
+                version = freshDownloadResult.beatmapInfo?.version,
+                localPath = freshDownloadResult.file.absolutePath,
+            )
+            beatmapDao.insert(entity)
         }
 
 
@@ -116,7 +147,7 @@ class BeatmapRepository @Inject constructor(
     private suspend fun downloadFreshBeatmap(
         hash: String,
         cachedEntity: CachedBeatmapEntity?,
-        onStatusUpdate: (String) -> Unit): File {
+        onStatusUpdate: (String) -> Unit): DownloadResult {
             onStatusUpdate("Searching beatmap info on Hinamizava API...")
             val beatmapInfo = getBeatmapInfo(hash)
             val setId = cachedEntity?.beatmapsetId
@@ -132,7 +163,7 @@ class BeatmapRepository @Inject constructor(
         setId: Long,
         beatmapInfo: ReversedBeatmap?,
         onStatusUpdate: (String) -> Unit,
-    ): File {
+    ): DownloadResult {
         val setCacheFile = File(context.cacheDir, "beatmap_set_$setId.osz")
         val tmpFile = File(context.cacheDir, "beatmap_set_$setId.osz.tmp")
 
@@ -161,23 +192,18 @@ class BeatmapRepository @Inject constructor(
             onStatusUpdate("Found cached .osz archive")
         }
 
-        val entity = CachedBeatmapEntity(
-            beatmapHash = hash,
-            beatmapsetId = setId,
-            title = beatmapInfo?.beatmapset?.title,
-            artist = beatmapInfo?.beatmapset?.artist,
-            version = beatmapInfo?.version,
-            localPath = setCacheFile.absolutePath,
+        return DownloadResult(
+            file = setCacheFile,
+            setId = setId,
+            beatmapInfo = beatmapInfo
         )
-
-        beatmapDao.insert(entity)
-
-        return setCacheFile
     }
 
     suspend fun getBeatmapInfo(hash: String): ReversedBeatmap? {
         return try {
             hinamizawaApiService.searchBeatmapByHash(hash)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             null
         }
